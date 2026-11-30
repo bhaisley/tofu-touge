@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tofu Touge · Fleet comparison</title>
+<style>
+@font-face{font-family:Barlow;src:url(../../dist/assets/fonts/Barlow-SemiBold.woff2) format('woff2');font-weight:600;font-display:swap}
+@font-face{font-family:'Barlow Condensed';src:url(../../dist/assets/fonts/BarlowCondensed-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
+:root{color-scheme:dark;--bg:#101719;--panel:#192326;--ink:#f4f2e9;--soft:#b3c0bf;--accent:#ff835d;--line:#3a484a}
+*{box-sizing:border-box}html,body{background:var(--bg)}body{margin:0;min-height:100vh;color:var(--ink);font:600 16px/1.45 Barlow,'Helvetica Neue',sans-serif}
+main{max-width:1160px;margin:auto;padding:24px clamp(14px,2.5vw,40px) 32px}header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:0 0 15px;border-bottom:1px solid var(--line)}
+h1,h2{font-family:'Barlow Condensed',Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}h1{font-size:clamp(26px,4.5vw,39px)}
+header span,#driver{color:var(--soft)}.controls{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:14px 0 19px}
+#cars{display:flex;flex-wrap:wrap;gap:5px}button,select{font:inherit;min-height:44px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:3px}
+button{cursor:pointer;padding:7px 12px}button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:hover,select:hover{border-color:var(--accent)}
+select{padding:7px 28px 7px 10px}label{display:flex;align-items:center;gap:8px;color:var(--soft)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}h2{font-size:clamp(23px,3.2vw,35px)}
+.identity{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin-bottom:10px}.identity p{margin:0}
+.frame{--share:50%;position:relative;aspect-ratio:5/3;border:1px solid var(--line);background:var(--panel);overflow:hidden;border-radius:3px;cursor:ew-resize;touch-action:pan-y;user-select:none}
+.frame img{display:block;position:absolute;width:100%;height:100%;inset:0;object-fit:cover;pointer-events:none}
+#old,.side.previous{clip-path:inset(0 calc(100% - var(--share)) 0 0)}
+.side{position:absolute;inset:0;pointer-events:none}.side.revised{clip-path:inset(0 0 0 var(--share))}
+.divider{position:absolute;pointer-events:none;inset-block:0;left:var(--share);width:2px;background:var(--ink);box-shadow:0 0 3px #0b1114;transform:translateX(-1px)}
+.divider::after{content:'‹  ›';position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--bg);border-radius:30px;font:700 16px/1 Barlow,sans-serif;white-space:nowrap;letter-spacing:1px;padding:6px 7px}
+.tag{position:absolute;top:12px;background:#101719db;color:var(--ink);padding:3px 9px;border-radius:2px;font-size:.85rem}.previous .tag{left:12px}.revised .tag{right:12px}
+.footer{display:flex;align-items:start;gap:6px 24px;justify-content:space-between;margin-top:12px}.footer p{margin:0}.footer a{color:var(--accent);white-space:nowrap;text-underline-offset:3px}
+#note{color:var(--soft);max-width:76ch}#hint{margin:5px 0 0;font-size:.83rem;color:var(--soft)}
+@media(max-width:680px){main{padding:14px 12px 22px}.controls{align-items:start;margin:10px 0 14px}#cars{width:100%}button{padding:6px 9px}.footer{flex-wrap:wrap}.tag{top:6px}.previous .tag{left:6px}.revised .tag{right:6px}.identity p{font-size:.9rem}.camera{font-size:.90rem}}
+@media(max-width:460px){#cars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.camera{width:100%}.camera select{flex:1}}
+</style></head><body><main>
+<header><h1>Tofu Touge</h1><span>Fleet comparison</span></header>
+<div class="controls"><div id="cars" role="group" aria-label="Car"></div>
+<label class="camera">Camera <select id="views" aria-label="Camera angle"><option value="hatch">Glass and deck</option><option value="side">Side profile</option><option value="rear">Rear three-quarter</option><option value="straight">Direct rear</option><option value="chase1">Low chase</option></select></label></div>
+<div class="identity"><h2 id="model"></h2><p id="driver"></p></div>
+<div id="frame" class="frame" tabindex="0" role="slider" aria-label="Amount of the previous car shown" aria-describedby="hint" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+<img id="new" alt="Revised car"><img id="old" alt="Previous car"><i class="divider" aria-hidden="true"></i>
+<span class="side previous" aria-hidden="true"><span class="tag">Previous</span></span><span class="side revised" aria-hidden="true"><span class="tag">Revised</span></span></div>
+<p id="hint">Drag across the image or use the arrow keys. Home and End show each view in full.</p>
+<div class="footer"><p id="note" aria-live="polite"></p><a id="reference" target="_blank" rel="noopener">View reference</a><a id="play">Drive this car</a></div>
+</main><script type="application/json" id="data">{
+  "ae86": {
+    "tab": "AE86",
+    "name": "Toyota Sprinter Trueno GT-APEX",
+    "card": "Toyota Sprinter Trueno",
+    "by": "Takumi Fujiwara · 1983 three-door",
+    "ref": "https://commons.wikimedia.org/wiki/File:1983-1985_Toyota_Sprinter_Trueno_GT_Apex_rear.jpg",
+    "source": "Trueno rear photo",
+    "note": "The bottom edge of the glass reaches 171 mm farther back. A short fold in the white hatch turns down toward the tail lamps.",
+    "images": {
+      "hatch": [
+        "views/ae86-hatch-previous.webp",
+        "views/ae86-hatch-revised.webp"
+      ],
+      "side": [
+        "views/ae86-side-previous.webp",
+        "views/ae86-side-revised.webp"
+      ],
+      "rear": [
+        "views/ae86-rear-previous.webp",
+        "views/ae86-rear-revised.webp"
+      ],
+      "straight": [
+        "views/ae86-straight-previous.webp",
+        "views/ae86-straight-revised.webp"
+      ],
+      "chase1": [
+        "views/ae86-chase1-previous.webp",
+        "views/ae86-chase1-revised.webp"
+      ]
+    }
+  },
+  "fd3s": {
+    "tab": "FD3S",
+    "name": "Mazda RX-7 Type R",
+    "card": "Mazda RX-7 Type R",
+    "by": "Keisuke Takahashi · RedSuns",
+    "ref": "https://www.nengun.com/oem/mazda/rx-7-fd3s/rx-7-november-1991-brochure",
+    "source": "1991 Mazda brochure",
+    "note": "A single curved pane wraps from the roof into both rear quarters. The wiper pivots from the yellow deck below the glass, ahead of the tall wing.",
+    "images": {
+      "hatch": [
+        "views/fd3s-hatch-previous.webp",
+        "views/fd3s-hatch-revised.webp"
+      ],
+      "side": [
+        "views/fd3s-side-previous.webp",
+        "views/fd3s-side-revised.webp"
+      ],
+      "rear": [
+        "views/fd3s-rear-previous.webp",
+        "views/fd3s-rear-revised.webp"
+      ],
+      "straight": [
+        "views/fd3s-straight-previous.webp",
+        "views/fd3s-straight-revised.webp"
+      ],
+      "chase1": [
+        "views/fd3s-chase1-previous.webp",
+        "views/fd3s-chase1-revised.webp"
+      ]
+    }
+  },
+  "fc3s": {
+    "tab": "FC3S",
+    "name": "Mazda Savanna RX-7 ∞ III",
+    "card": "Mazda Savanna RX-7",
+    "by": "Ryosuke Takahashi · RedSuns",
+    "ref": "https://commons.wikimedia.org/wiki/File:Tuned_Mazda_SAVANNA_RX-7_%E2%88%9E_(E-FC3S)_rear.jpg",
+    "source": "Savanna rear photo",
+    "note": "The liftback glass curves around both corners in one piece. Four short feet hold the white spoiler just off the tail, behind the nearly upright rear wiper.",
+    "images": {
+      "hatch": [
+        "views/fc3s-hatch-previous.webp",
+        "views/fc3s-hatch-revised.webp"
+      ],
+      "side": [
+        "views/fc3s-side-previous.webp",
+        "views/fc3s-side-revised.webp"
+      ],
+      "rear": [
+        "views/fc3s-rear-previous.webp",
+        "views/fc3s-rear-revised.webp"
+      ],
+      "straight": [
+        "views/fc3s-straight-previous.webp",
+        "views/fc3s-straight-revised.webp"
+      ],
+      "chase1": [
+        "views/fc3s-chase1-previous.webp",
+        "views/fc3s-chase1-revised.webp"
+      ]
+    }
+  },
+  "gc8": {
+    "tab": "GC8",
+    "name": "Subaru Impreza WRX Type R STi",
+    "card": "Subaru Impreza WRX Type R STi",
+    "by": "Bunta Fujiwara · Version V coupé",
+    "ref": "https://ig-model.com/lineup/3538/",
+    "source": "Ignition Model’s GC8",
+    "note": "A wider fixed rear window meets the trunk between the coupé’s pillars. Broad molded supports carry the STi wing, with the center brake light in its base.",
+    "images": {
+      "hatch": [
+        "views/gc8-hatch-previous.webp",
+        "views/gc8-hatch-revised.webp"
+      ],
+      "side": [
+        "views/gc8-side-previous.webp",
+        "views/gc8-side-revised.webp"
+      ],
+      "rear": [
+        "views/gc8-rear-previous.webp",
+        "views/gc8-rear-revised.webp"
+      ],
+      "straight": [
+        "views/gc8-straight-previous.webp",
+        "views/gc8-straight-revised.webp"
+      ],
+      "chase1": [
+        "views/gc8-chase1-previous.webp",
+        "views/gc8-chase1-revised.webp"
+      ]
+    }
+  },
+  "bnr32": {
+    "tab": "BNR32",
+    "name": "Nissan Skyline GT-R V-spec II",
+    "card": "Nissan Skyline GT-R V-spec II",
+    "by": "Takeshi Nakazato · NightKids",
+    "ref": "https://www.euroclassixcars.com/products/1994-nissan-skyline-gtr-r32-v-spec-2ecc-288",
+    "source": "V-spec II photo gallery",
+    "note": "The steeper fixed rear window leaves a distinct trunk lid under the spoiler. Both feet meet the lid, and four red rings sit in the body-colored tail panel.",
+    "images": {
+      "hatch": [
+        "views/bnr32-hatch-previous.webp",
+        "views/bnr32-hatch-revised.webp"
+      ],
+      "side": [
+        "views/bnr32-side-previous.webp",
+        "views/bnr32-side-revised.webp"
+      ],
+      "rear": [
+        "views/bnr32-rear-previous.webp",
+        "views/bnr32-rear-revised.webp"
+      ],
+      "straight": [
+        "views/bnr32-straight-previous.webp",
+        "views/bnr32-straight-revised.webp"
+      ],
+      "chase1": [
+        "views/bnr32-chase1-previous.webp",
+        "views/bnr32-chase1-revised.webp"
+      ]
+    }
+  },
+  "neo86": {
+    "tab": "NEO86",
+    "name": "Toyota GR86 NEO86",
+    "card": "Toyota GR86 NEO86",
+    "by": "Tofu Touge · Result Japan–inspired conversion",
+    "ref": "https://result-japan.net/items/696f0367286e6359c84cba20",
+    "source": "Result Japan photos",
+    "note": "The Previous view predates the last NEO86 deck fix. That pass reduced the hump between the rear glass and spoiler from 17.04 mm to 0.63 mm. The Revised view shows that approved shape.",
+    "images": {
+      "hatch": [
+        "views/neo86-hatch-previous.webp",
+        "views/neo86-hatch-revised.webp"
+      ],
+      "side": [
+        "views/neo86-side-previous.webp",
+        "views/neo86-side-revised.webp"
+      ],
+      "rear": [
+        "views/neo86-rear-previous.webp",
+        "views/neo86-rear-revised.webp"
+      ],
+      "straight": [
+        "views/neo86-straight-previous.webp",
+        "views/neo86-straight-revised.webp"
+      ],
+      "chase1": [
+        "views/neo86-chase1-previous.webp",
+        "views/neo86-chase1-revised.webp"
+      ]
+    }
+  }
+}</script>
+<script>
+const cars=JSON.parse(document.querySelector('#data').textContent),params=new URLSearchParams(location.search);
+const frame=document.querySelector('#frame'),views=document.querySelector('#views'),group=document.querySelector('#cars');
+const gamePath=location.protocol==='file:'?'../../Tofu%20Touge.html':'../../dist/';
+let id=Object.hasOwn(cars,params.get('car'))?params.get('car'):'ae86',share=50;
+if([...views.options].some(o=>o.value===params.get('view')))views.value=params.get('view');
+function split(value){
+  share=Math.max(0,Math.min(100,value));frame.style.setProperty('--share',share+'%');
+  frame.setAttribute('aria-valuenow',String(Math.round(share)));
+  frame.setAttribute('aria-valuetext',Math.round(share)+' percent previous');
+}
+function select(){
+ const car=cars[id],pair=car.images[views.value];document.querySelector('#old').src=pair[0];document.querySelector('#new').src=pair[1];
+ document.querySelector('#old').alt='Previous '+car.name+' — '+views.selectedOptions[0].text;
+ document.querySelector('#new').alt='Revised '+car.name+' — '+views.selectedOptions[0].text;
+ for(const tab of group.children)tab.setAttribute('aria-pressed',String(tab.dataset.id===id));
+ document.querySelector('#model').textContent=car.name;document.querySelector('#driver').textContent=car.by;
+ document.querySelector('#note').textContent=car.note;
+ const reference=document.querySelector('#reference');reference.href=car.ref;reference.textContent=car.source;
+ document.querySelector('#play').href=gamePath+'?car='+encodeURIComponent(id)+'&stage=downhill';
+}
+for(const [key,car] of Object.entries(cars)){const b=document.createElement('button');b.type='button';b.dataset.id=key;b.textContent=car.tab;b.addEventListener('click',()=>{id=key;select()});group.append(b);}
+views.addEventListener('change',select);
+const slide=e=>{const r=frame.getBoundingClientRect();split(100*(e.clientX-r.left)/r.width)};
+frame.addEventListener('pointerdown',e=>{if(e.button!==0)return;frame.setPointerCapture(e.pointerId);frame.focus({preventScroll:true});slide(e)});
+frame.addEventListener('pointermove',e=>{if(frame.hasPointerCapture(e.pointerId))slide(e)});
+frame.addEventListener('keydown',e=>{const step=e.shiftKey?10:2;const value={ArrowRight:share+step,ArrowLeft:share-step,ArrowUp:share+step,ArrowDown:share-step,Home:0,End:100}[e.key];if(value!==undefined){e.preventDefault();split(value)}});
+select();split(50);
+</script><!-- Font license
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+—————————————————————————————-
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+—————————————————————————————-
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting — in part or in whole — any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+--></body></html>

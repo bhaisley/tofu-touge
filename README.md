@@ -4,6 +4,12 @@ A Three.js drift game on two Japanese mountain passes. Choose from six cars, fro
 
 **[Play in your browser](https://bhaisley.github.io/tofu-touge/)** · [Download the offline game](https://github.com/bhaisley/tofu-touge/releases/latest/download/Tofu-Touge.html) · [Watch the full downhill run](https://bhaisley.github.io/tofu-touge/docs/media/haruna-full-run.mp4)
 
+## Six-car garage · v0.7.2
+
+[![All six playable cars photographed from the rear at Haruna](docs/media/haruna-garage.jpg)](https://bhaisley.github.io/tofu-touge/docs/fleet/)
+
+Compare each car from five matched camera angles. The Trueno has a longer glass hatch and a shorter folded lip. Both RX-7s carry one-piece wraparound rear glass. The Impreza and Skyline each have their own rear pillar, trunk and spoiler geometry. The NEO86 comparison shows the earlier correction to the deck below its rear window. All six cars now carry baked contact shading on their bodywork and wheels. [Open the before-and-after gallery](https://bhaisley.github.io/tofu-touge/docs/fleet/)
+
 ## Akina Rivals · v0.7.1
 
 ![Four playable cars at Haruna, with the Takahashi brothers’ RX-7s above the Fujiwara Impreza and Nakazato Skyline](docs/media/akina-rivals.jpg)

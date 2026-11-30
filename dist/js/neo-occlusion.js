@@ -25,34 +25,44 @@
   // tolerates floating-point variation between browser engines while catching
   // changed triangles, normals and relative placement. An edit to a nearby
   // occluder invalidates the affected assembly as well as the edited mesh.
-  function catalogue(car) {
+  const catalogue=TougeCarGeometry.staged(function* catalogueParts(car) {
     car.group.updateWorldMatrix(true,true);
     const fingerprints=new Map();
-    function fingerprint(geo) {
-      if(fingerprints.has(geo))return fingerprints.get(geo);
+    function* fingerprint(geo) {
       let h=seed;
       for(const [name,scale] of [['position',10000],['normal',1024]]) {
         const attr=geo.getAttribute(name);
         h=hashWord(h,attr.count);
-        for(const value of attr.array)h=hashWord(h,Math.round(value*scale));
+        const data=attr.array;
+        for(let start=0;start<data.length;start+=16384){
+          const end=Math.min(start+16384,data.length);
+          for(let i=start;i<end;i++)h=hashWord(h,Math.round(data[i]*scale));
+          yield;
+        }
       }
       if(geo.index)for(const index of geo.index.array)h=hashWord(h,index);
-      fingerprints.set(geo,h);return h;
+      fingerprints.set(geo,h);
     }
     function stamp({mesh,matrix}) {
-      let h=hashString(fingerprint(mesh.geometry),mesh.name);
+      let h=hashString(fingerprints.get(mesh.geometry),mesh.name);
       for(const value of matrix.elements)h=hashWord(h,Math.round(value*10000));
       return h;
     }
-    const body=collect(car.body,car.body),driver=new Set();
-    car.driver?.traverse(m=>driver.add(m));
-    const cabin=body.filter(p=>!driver.has(p.mesh));
-    const driverParts=body.filter(p=>driver.has(p.mesh));
+    const driver=car.driver?collect(car.driver,car.body):[];
+    const poses=(car.headlampPoses||[]).map(root=>({name:root.name,parts:collect(root,car.body)}));
+    const movable=new Set([...driver,...poses.flatMap(p=>p.parts)].map(p=>p.mesh));
+    const cabin=collect(car.body,car.body,m=>!movable.has(m));
+    const shell=cabin.filter(opaque);
     const tires=car.wheels.flatMap(w=>collect(w.spin,car.group,m=>m.name==='tire'));
     const spaces=[
-      {name:'body',receivers:cabin,casters:cabin.concat(tires).filter(opaque),reach:.29},
-      {name:'driver',receivers:driverParts,casters:body.filter(opaque),reach:.31}
+      {name:'body',receivers:cabin,casters:shell.concat(tires.filter(opaque)),reach:.29},
+      {name:'driver',receivers:driver,casters:shell.concat(driver.filter(opaque)),reach:.31}
     ];
+    // Only the selected headlight pose exists on the real car. The raised
+    // pods must not leave a permanent mark across the closed covers or hood.
+    for(const {name,parts} of poses)if(parts.length){
+      spaces.push({name,receivers:parts,casters:shell.concat(parts.filter(opaque)),reach:.18});
+    }
     const rightWheels=car.wheels.filter(w=>w.side>0);
     const rotating=collect(rightWheels[0].spin,rightWheels[0].spin);
     // The rotating castings never carry a stationary fender or caliper imprint.
@@ -65,6 +75,9 @@
     }
     const parts=[],seen=new Set();
     for(const space of spaces) {
+      for(const {mesh} of [...space.casters,...space.receivers]){
+        if(!fingerprints.has(mesh.geometry))yield* fingerprint(mesh.geometry);
+      }
       let surroundings=hashString(seed,space.name);
       const stamps=space.casters.map(stamp).sort((a,b)=>a-b);
       for(const hash of stamps)surroundings=hashWord(surroundings,hash);
@@ -76,7 +89,7 @@
       }
     }
     return {parts,spaces};
-  }
+  });
 
   function patchMaterial(material) {
     if(material.userData.hasCarOcclusion)return;
@@ -120,15 +133,16 @@
     }
     return applied;
   }
-  function install(car) {
-    const {parts}=catalogue(car);
+  const install=TougeCarGeometry.staged(function* installCarOcclusion(car,id='neo86') {
+    const {parts}=yield* catalogue.steps(car);
     for(const {mesh} of parts)if(mesh.material.isMeshStandardMaterial)patchMaterial(mesh.material);
-    const url=window.TougeArtURLs?.['neo86-occlusion.webp']||'assets/art/neo86-occlusion.webp';
+    const filename=id+'-occlusion.webp';
+    const url=window.TougeArtURLs?.[filename]||'assets/art/'+filename;
     return new Promise(resolve=>{
       new T.ImageLoader().load(url,image=>{
         try{resolve(attach(image,parts));}catch{resolve(0);}
       },undefined,()=>resolve(0));
     });
-  }
+  });
   window.TougeCarOcclusion={install,catalogue,magic};
 })();

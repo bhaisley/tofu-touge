@@ -25,6 +25,21 @@ async function main(){
     const state=s=>page.waitForFunction(v=>document.body.dataset.state===v,s,{timeout:90000});
     const ready=id=>page.waitForFunction(v=>garageWorld?.vehicleId===v && garageDrive.vehicleId===v &&
       garageAudio.vehicleId===v && document.body.dataset.car===v && !document.querySelector('#view-car').disabled,id,{timeout:90000});
+    const checkOcclusion=async id=>{
+      await page.waitForFunction(()=>garageWorld.car.body.getObjectByName('paint').geometry.hasAttribute('carAO'),null,{timeout:15000});
+      const missing=await page.evaluate(()=>{
+        const car=garageWorld.car,failures=[];
+        // Driving effects attach to the suspension after the car is built.
+        const authored=[car.body,...car.wheels.map(w=>w.hub)];
+        for(const root of authored)root.traverse(mesh=>{
+          if(!mesh.isMesh || !mesh.geometry.hasAttribute('normal'))return;
+          const shade=mesh.geometry.getAttribute('carAO');
+          if(!shade?.normalized || shade.count!==mesh.geometry.getAttribute('position').count)failures.push(mesh.name);
+        });
+        return failures;
+      });
+      assert.deepEqual(missing,[],id+' shaded mesh coverage');
+    };
     await page.goto(url,{waitUntil:'load'});
     assert.equal(await page.locator('body').getAttribute('data-car'),'neo86');
     assert.match(await page.locator('#menu-record').textContent(),/02:17\.21/);
@@ -34,6 +49,7 @@ async function main(){
     assert.deepEqual(await page.evaluate(()=>[...garageWorld.vehicles.keys()]),['neo86']);
     await click('#next-car');assert(await page.locator('#menu-record').isHidden());
     await click('#view-car');await state('viewcar');await ready('ae86');
+    await checkOcclusion('ae86');
     const first=await page.evaluate(()=>{
       window.firstPass=garageWorld;window.firstTrueno=garageWorld.car;window.parkingSpot=garageDrive.contact.s;
       return [[...garageWorld.vehicles.keys()],garageWorld.car.axles.rear-garageWorld.car.axles.front,
@@ -84,6 +100,7 @@ async function main(){
     await page.keyboard.press('Escape');await click('#to-menu');await page.reload();await state('menu');
     assert.equal(await page.locator('body').getAttribute('data-car'),'ae86');
     await click('#view-car');await state('viewcar');await click('[data-vehicle="neo86"]');await ready('neo86');
+    await checkOcclusion('neo86');
     await click('#car-back');await click('button[data-map="haruna"]');await click('button[data-stage="downhill"]');
     assert.match(await page.locator('#menu-record').textContent(),/02:17\.21/);
     await click('#start-btn');await state('racing');await ready('neo86');assert(await page.locator('#boost').isVisible());
@@ -91,6 +108,7 @@ async function main(){
       await page.keyboard.press('Escape');await click('#to-menu');await state('menu');
       await click('button[data-stage="'+stage+'"]');await click('#view-car');await state('viewcar');
       await click('[data-vehicle="'+id+'"]');await ready(id);
+      await checkOcclusion(id);
       assert.match(await page.locator('#garage-car').textContent(),new RegExp(nickname));
       assert.equal(await page.locator('[data-vehicle="'+id+'"]').getAttribute('aria-pressed'),'true');
       const parked=await page.evaluate(id=>{

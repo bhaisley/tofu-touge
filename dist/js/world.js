@@ -484,7 +484,7 @@
           });
         }
         yield;
-        if(id==='neo86')TougeCarOcclusion.install(car);
+        yield* TougeCarOcclusion.install.steps(car,id);
         const reflections=yield* TougePassReflections.install.steps(car.group,course,this.vehicleProbes);
         yield;
         const mounts=car.mounts||{};

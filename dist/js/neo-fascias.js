@@ -176,26 +176,36 @@
     });
     corner.emissiveMap=corner.map;corner.roughness=.22;corner.emissiveIntensity=.14;
     api.materials.markerAmber=corner;
-    const reverse=api.materials.metal.clone();
-    reverse.map=api.texture(112,86,(ctx,w,h)=>{
+    const reflector=api.materials.metal.clone();
+    reflector.map=api.texture(112,86,(ctx,w,h)=>{
       const img=ctx.createImageData(w,h);
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-        const u=2*(x+.5)/w-1,v=2*(y+.5)/h-1,r=Math.hypot(u*.93,v*.8);
-        const a=Math.atan2(v,u);
-        const glint=Math.exp(-((1.1*u+.60*v-.15)**2)/.10);
-        const led=Math.exp(-((u-.14)**2/.060+(v+.05)**2/.084));
-        const value=clamp(.41+.29*Math.exp(-((r-.61)**2)/.020)+.10*Math.cos(a*7)+
-          .26*glint+.43*led+.055*Math.sin(u*35),.23,1)*255;
+        // Shallow dies in the reverse-light cover split the sky reflection;
+        // the concave silver bowls beneath supply the large moving highlights.
+        const u=(x+.5)/w,v=(y+.5)/h;
+        const flute=Math.cos(2*Math.PI*(8*u+.16*Math.cos(2*Math.PI*v)));
+        const cut=Math.cos(2*Math.PI*(5*v+.26*u));
+        const value=(.76+.13*flute+.09*cut)*255;
         const k=(y*w+x)*4;
         img.data[k]=value;img.data[k+1]=value;img.data[k+2]=value;img.data[k+3]=255;
       }
       ctx.putImageData(img,0,0);
     });
-    reverse.roughness=.19;reverse.metalness=.52;
-    reverse.emissive.setHex(0x16191a);reverse.emissiveMap=reverse.map;
-    api.materials.clearCells=reverse;
+    reflector.roughness=.21;reflector.metalness=.52;
+    api.materials.clearCells=reflector;
     const lens=api.materials.optic.clone();
-    lens.color.setHex(0xf9e5e1);lens.opacity=.13;lens.roughness=.078;lens.clearcoat=.8;
+    lens.color.setHex(0x652331);lens.opacity=.11;lens.roughness=.075;lens.ior=1.49;
+    // A clear acrylic cover passes the image of the optics below while its
+    // own air-facing surface reflects the road and sky at grazing angles.
+    lens.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float ndv = clamp(dot(normal, geometryViewDir), 0., 1.);
+        float fresnel = .039 + .961 * pow(1. - ndv, 5.);
+        float cover = opacity + (1. - opacity) * fresnel;
+        outgoingLight = (totalSpecular + opacity * totalDiffuse) / cover;
+        diffuseColor.a = cover;
+        #include <opaque_fragment>`);
+    };
     api.materials.smokeLens=lens;
     const numberLight=api.materials.optic.clone();
     numberLight.transparent=false;numberLight.depthWrite=true;numberLight.opacity=1;
@@ -467,6 +477,10 @@
         return [mix(start[0],flank[0],smooth(0,.46,k))+side*round,y,z];
       };
       const lens=(t,v,depth=0)=>face(t,mix(lensFloor(t),lensBrow(t),v),depth);
+      const wrapNormal=t=>{
+        const turn=smooth(.695,.929,t);
+        return [side*turn,.02,1-turn];
+      };
       b.patch('blackGlass',68,10,(t,v)=>lens(t,v,.0025+.009*smooth(.69,.89,t)),outward,0x321d25);
       for(const edge of [0,1]){
         b.patch('trim',68,3,(t,v)=>lens(t,edge,mix(-.003,.010,v)),
@@ -485,21 +499,20 @@
         const t=mix(.039,.707,q),h=.567+.063*q+.085*(v-.5)*2;
         return face(t,h,depth);
       };
-      b.patch('blackGlass',38,6,(u,v)=>bank(u,v,.0083),outward,0x222226);
-      for(const edge of [0,1])b.patch('metal',34,2,(u,v)=>bank(u,edge?mix(.933,.982,v):mix(.018,.061,v),.0107),
-        outward,0x777b7d);
+      b.patch('blackGlass',38,6,(u,v)=>bank(u,v,.0083),outward,0x403b40);
+      for(const edge of [0,1])b.patch('metal',34,2,(u,v)=>bank(u,edge?mix(.926,.982,v):mix(.018,.079,v),.0132),
+        outward,0xacaaab);
       for(let i=0;i<9;i++){
         const q=(i+.5)/9;
-        const cup=(a,h,d)=>bank(q+.050*a,.53+.38*h,d);
-        b.patch('clearCells',10,7,(u,v)=>{
-          const x=u*2-1,y=(v*2-1)*Math.sqrt(Math.max(0,1-x*x)),r=x*x+y*y;
-          return cup(x,y,.0106+.0034*r+.0006*r*Math.cos(7*Math.atan2(y,x)));
-        },outward,i%3===0?0x9c9698:0x827f84);
-        b.patch('blackGlass',10,3,(u,v)=>{
-          const a=2*Math.PI*u;
-          return cup(.20*v*Math.cos(a),.25*v*Math.sin(a),.0123);
-        },outward,0x414044);
-        b.patch('optic',6,2,(u,v)=>cup((u-.38)*.70,.34-.30*u+.070*v,.0143),outward,0xdad5d1);
+        const cup=(a,h,d)=>bank(q+.046*a,.53+.33*h,d);
+        b.patch('clearCells',12,4,(u,v)=>{
+          const angle=2*Math.PI*u,rad=mix(.26,1,v);
+          return cup(rad*Math.cos(angle),rad*Math.sin(angle),.0095+.014*rad*rad);
+        },outward,0xb4aeb3);
+        b.patch('blackGlass',12,2,(u,v)=>{
+          const angle=2*Math.PI*u;
+          return cup(.26*v*Math.cos(angle),.26*v*Math.sin(angle),.0105+.0016*(1-v*v));
+        },outward,0x524951);
       }
       const divider=spline([[.042,.437],[.196,.439],[.290,.420],[.388,.364],[.476,.296],
         [.561,.271],[.640,.275],[.695,.311]].map(([t,h])=>face(t,h,.012)),36);
@@ -521,7 +534,8 @@
       });
       const section=(u,v,width,thickness,depth)=>{
         const {point,n,across}=frames[Math.round(72*u)],h=v*2-1;
-        const taper=(.55+.45*smooth(0,.024,u))*(1-.65*smooth(.942,1,u));
+        const gauge=.80+.39*smooth(.47,.68,u)-.13*smooth(.84,1,u);
+        const taper=gauge*(.55+.45*smooth(0,.024,u))*(1-.65*smooth(.942,1,u));
         return point.clone().addScaledVector(across,width*h*taper)
           .addScaledVector(n,.42*(depth+thickness*Math.sqrt(Math.max(0,1-h*h)))).toArray();
       };
@@ -533,11 +547,31 @@
         api.lampSources.tailInner=pos(0);api.lampSources.tailOuter=pos(29);
         api.lampSources.tailBottom=pos(55);api.lampSources.tailReturn=pos(72);
       }
-      for(const v of [.26,.45,.64,.83])b.patch('clearCells',18,3,(u,h)=>{
-        const t=mix(.795,.956,u);
-        return lens(t,v+.047*h,.0132+.0010*Math.sin(Math.PI*h));
-      },[side,.03,.5],0x872d38);
-      b.patch('smokeLens',68,10,(u,v)=>lens(u,v,.028+.005*Math.sin(Math.PI*v)),outward,0xc19699);
+      // The wrap is a fluted ruby reflector, with a separate clear outer
+      // moulding. The folds catch side light even with the lamps switched off.
+      const returnAt=(u,v,depth)=>{
+        const t=mix(.776,.983,u);
+        const margin=.060+.115*u**3;
+        return lens(t,mix(margin,1-margin,v),depth);
+      };
+      const returnNormal=u=>wrapNormal(mix(.776,.983,u));
+      b.patch('blackGlass',27,6,(u,v)=>returnAt(u,v,.014),returnNormal,0x76192b);
+      for(const level of [.18,.48,.77]){
+        for(const [low,high,from,to,color] of [
+          [-.072,.021,.015,.031,0x74192c],
+          [.021,.043,.031,.032,0xc64a5a],
+          [.043,.085,.032,.016,0x922b40]
+        ]){
+          b.patch('metal',23,1,(u,v)=>{
+            const fade=.42+.58*Math.sin(Math.PI*u);
+            return returnAt(u,level+mix(low,high,v)*fade,.014+(mix(from,to,v)-.014)*fade);
+          },returnNormal,color);
+        }
+      }
+      b.patch('smokeLens',68,12,(u,v)=>{
+        const convex=Math.sin(Math.PI*v)*(.008+.009*smooth(.66,.88,u));
+        return lens(u,v,.030+convex);
+      },wrapNormal,0xe9c9cb);
     }
   }
 
@@ -548,7 +582,7 @@
     const hermite=(from,to,m0,m1,t)=>
       mix(from,to,t*t*(3-2*t))+t*(1-t)*(m0*(1-t)-m1*t);
     const deckPoint=(q,z)=>rearDeck.deck(z,q*rearDeck.outerU(z));
-    const startZ=rearDeck.start,flatStart=1.847,bladeY=.948,bladeZ=2.122;
+    const startZ=rearDeck.start,lid=rearDeck.lid,bladeZ=2.122;
     const profiles=new Map();
     function column(x){
       if(profiles.has(x))return profiles.get(x);
@@ -557,24 +591,25 @@
       landing[0]=x;
       // A level transverse plane and one straight trailing edge span the
       // kit's blade. Only its short outer end caps sweep into the quarters.
-      const blade=1-smooth(.603,.700,dx),seat=smooth(.625,.689,dx)*(1-smooth(.804,fullWidth,dx));
+      const blade=1-smooth(.595,.748,dx),seat=smooth(.623,.733,dx)*(1-smooth(.804,fullWidth,dx));
       const lampY=lampTopAt(dx),lampZ=seat?faceAtX(back,x,lampY)[2]:landing[2];
       const endZ=Math.max(rearZ,mix(mix(landing[2],lampZ,seat),bladeZ,blade));
-      const shoulder=mix(landing[1],lampY+.004,smooth(.485,.63,dx)*(1-smooth(.762,fullWidth,dx)));
+      const shoulder=mix(landing[1],lampY+.005,smooth(.49,.67,dx)*(1-smooth(.752,fullWidth,dx)));
       const opening=deckPoint(q,startZ)[1];
       const openingSlope=(deckPoint(q,startZ+.001)[1]-deckPoint(q,startZ-.001)[1])/.002;
       const result={x,q,base,landing,endZ,blade,shoulder,opening,openingSlope,lampY,
-        shape:1-smooth(.756,fullWidth,dx)};
+        shape:1-smooth(.742,fullWidth,dx)};
       profiles.set(x,result);
       return result;
     }
     function topAt(c,z){
-      const run=flatStart-startZ,span=c.endZ-startZ;
-      const flat=z<flatStart?hermite(c.opening,bladeY,c.openingSlope*run,0,(z-startZ)/run):bladeY;
+      const span=c.endZ-startZ;
       const flank=hermite(c.opening,c.shoulder,c.openingSlope*span,.88*(c.shoulder-c.opening),(z-startZ)/span);
       const cap=clamp((z-rearZ)/Math.max(.00001,c.endZ-rearZ),0,1);
       const p=z<=rearZ?deckPoint(c.q,z):[c.x,mix(c.base[1],c.landing[1],smooth(0,1,cap)),z];
-      p[1]=mix(p[1],mix(flank,flat,c.blade),c.shape);
+      const wing=mix(p[1],flank,c.shape);
+      const weight=mix(lid.weight(p[0]),c.blade*c.shape,smooth(startZ,lid.flatFrom,z));
+      p[1]=mix(wing,lid.at(p[0],z),weight);
       return p;
     }
     const rearSkin=(u,v)=>{
@@ -582,7 +617,7 @@
       // The lower part of the boot tucks back under the kit's rolled lip.
       // The shallow, upright nose of the blade carries the high stop lamp.
       const fold=.13*v*(2-v)+.87*smooth(.40,.78,v);
-      p[2]=mix(c.landing[2],c.endZ,mix(v,fold,1-smooth(.62,.719,Math.abs(c.x))));
+      p[2]=mix(c.landing[2],c.endZ,mix(v,fold,1-smooth(.595,.748,Math.abs(c.x))));
       p[1]-=radius(u)*smooth(.81,1,v);
       const x=Math.abs(p[0]);
       if(x>.506 && p[1]<c.lampY+.019){
@@ -625,7 +660,11 @@
     const foot=rearDeck.footU(startZ),outer=rearDeck.outerU(startZ);
     const startWidth=profile.halfWidth(startZ)*outer;
     const sill=stations(-outer,-foot,5).slice(0,-1).concat(stations(-foot,foot,68),stations(foot,outer,5).slice(1));
-    const incoming=sill.map(a=>rearDeck.deck(startZ,a)),opening=[incoming[0]];
+    const incoming=sill.map(a=>{
+      const p=rearDeck.deck(startZ,a);
+      p[1]=mix(p[1],lid.at(p[0],startZ),lid.weight(p[0]));
+      return p;
+    }),opening=[incoming[0]];
     let begin=0;
     for(let j=1;j<incoming.length;j++){
       const x=fullWidth*sill[j]/outer,last=xs.length-incoming.length+j;
@@ -676,7 +715,7 @@
     // Each luggage opening runs from the lower glass corner onto this skin,
     // turns over the lip and meets the lamp gasket. Follow its measured
     // incoming position and tangent so the two stampings share one shutline.
-    const edgeX=.674,edgeEnd=column(edgeX).endZ,span=edgeEnd-startZ;
+    const edgeX=.709,edgeEnd=column(edgeX).endZ,span=edgeEnd-startZ;
     const joint=rearDeck.shutline(1,1),prior=rearDeck.shutline(1,.997);
     const tangent=(joint[0]-prior[0])/(joint[2]-prior[2]);
     const edgeAt=z=>hermite(joint[0],edgeX,span*tangent,.117*span,clamp((z-startZ)/span,0,1));

@@ -42,6 +42,15 @@ async function check(){
       const rakes=points.slice(1).map((p,i)=>THREE.MathUtils.radToDeg(Math.atan2(points[i].y-p.y,p.z-points[i].z)));
       const header=points[0],sill=points.at(-1),dy=sill.y-header.y,dz=sill.z-header.z;
       const paneHeight=Math.hypot(dy,dz);
+      // Project the crown onto the normal of the installed glass. A steep
+      // mounting angle alone must not pass for actual transverse curvature.
+      const middle=points.reduce((a,b)=>Math.abs(b.v-.5)<Math.abs(a.v-.5)?b:a);
+      const crownMm=[.10,.90].map(u=>{
+        let nearest=-1;
+        for(let i=0;i<position.count;i++)if(uv.getY(i)===middle.v &&
+          (nearest<0 || Math.abs(uv.getX(i)-u)<Math.abs(uv.getX(nearest)-u)))nearest=i;
+        return 1000*((middle.y-position.getY(nearest))*dz-(middle.z-position.getZ(nearest))*dy)/paneHeight;
+      });
       glass.computeBoundingBox();
       const width=glass.boundingBox.max.x-glass.boundingBox.min.x;
       const headerX=edges[0].map(([,i])=>position.getX(i));
@@ -54,6 +63,10 @@ async function check(){
         if(x>.10 && x<.50)roofSheetY=Math.max(roofSheetY,paint.getY(i));
       }
       const outline=edges.flatMap(edge=>edge.sort((a,b)=>a[0]-b[0]).map(([,i])=>new THREE.Vector3().fromBufferAttribute(position,i)));
+      const key=(x,y,z)=>[x,y,z].map(value=>Math.round(value*100000)).join(',');
+      const bond=w.car.body.getObjectByName('blackGlass').geometry.attributes.position,edgeVertices=new Set();
+      for(let i=0;i<bond.count;i++)edgeVertices.add(key(bond.getX(i),bond.getY(i),bond.getZ(i)));
+      const sealed=outline.filter(p=>edgeVertices.has(key(p.x,p.y,p.z))).length;
       function cut(poly,axis,station){
         const hits=[];
         for(let i=0;i<poly.length;i++){
@@ -128,9 +141,22 @@ async function check(){
       function top(x,z){
         ray.ray.origin.set(x,1.60,z);ray.ray.direction.set(0,-1,0);
         const p=ray.intersectObject(paintMesh,false)[0]?.point;
-        if(!p)throw new Error('Missing spoiler surface at '+x+', '+z);
+        if(!p)throw new Error('Missing painted rear deck at '+x+', '+z);
         return p.y;
       }
+      // Each rail starts on the painted side of the curved glass seal.
+      // Measure both a raised section and a hollow against its end-to-end chord.
+      const lowerGlass=edges[2].map(([,i])=>({x:position.getX(i),z:position.getZ(i)}));
+      const deckDepartureMm=[-.56,-.48,-.38,0,.38,.48,.56].map(x=>{
+        const sill=lowerGlass.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);
+        const from=sill.z+.012,to=1.765,first=top(x,from),last=top(x,to);
+        let peak=0;
+        for(let i=1;i<16;i++){
+          const t=i/16,y=top(x,THREE.MathUtils.lerp(from,to,t));
+          peak=Math.max(peak,Math.abs(y-THREE.MathUtils.lerp(first,last,t)));
+        }
+        return 1000*peak;
+      });
       const wingY=wingStations.map(z=>wingXs.map(x=>top(x,z)));
       const wingEdge=wingXs.map(x=>{
         ray.ray.origin.set(x,wingY[0][3]-.002,2.7);ray.ray.direction.set(0,0,-1);
@@ -213,7 +239,7 @@ async function check(){
       return {minRake:Math.min(...rakes),maxRake:Math.max(...rakes),sillRake:rakes.at(-1),
         paneHeight,sillY:sill.y,centerDrop:-dy,width,headerWidthFraction,roofSheetY,
         headerAheadOfAxle:rearAxle-header.z,sillBehindAxle:sill.z-rearAxle,
-        sillBow,mountedBreadth,mountedBow,headrestGap,pairedHits,bumperBands,plate,garnish,wing,guide,
+        sillBow,mountedBreadth,mountedBow,crownMm,sealed,perimeter:outline.length,headrestGap,pairedHits,bumperBands,plate,garnish,wing,guide,deckDepartureMm,
         stopMin:stopBounds.min.toArray(),stopMax:stopBounds.max.toArray(),show,road,
         chase:chaseLights(0),lowChase:chaseLights(1),error:gl.getError()};
     });
@@ -228,7 +254,7 @@ async function check(){
     assert(report.headerAheadOfAxle>.24 && report.headerAheadOfAxle<.51
       && report.sillBehindAxle>.23 && report.sillBehindAxle<.49,
       'the glass header and sill must span the rear axle at the donor mounting positions');
-    assert(report.paneHeight>.66 && report.paneHeight<.89 && report.centerDrop>.14 && report.centerDrop<.28
+    assert(report.paneHeight>.66 && report.paneHeight<.89 && report.centerDrop>.14 && report.centerDrop<.20
       && report.sillY>.95 && report.sillY<1.09, 'the backlight must descend to the raised deck over the donor glass length');
     // In Toyota UK's 2,560 px rear press photo (image 160) the dark aperture
     // spans about 648 px to the 842 px between tyres on a 1.550 m stock track.
@@ -240,6 +266,9 @@ async function check(){
     // sides give approximately 5–7% of the width when sampled at ±40% span.
     assert(report.sillBow.every(s=>s>.02 && s<.085),'the broad lower aperture must retain its physical bow');
     assert(report.mountedBreadth>.93 && report.mountedBow.every(s=>Math.abs(s)<.012),'the mounted rear sill must stay broad and nearly level');
+    assert(report.crownMm.every(mm=>mm>32 && mm<55) && Math.abs(report.crownMm[0]-report.crownMm[1])<.5,
+      'the compound glass must retain its transverse crown on both sides');
+    assert.equal(report.sealed,report.perimeter,'the recessed glass and its bond must meet around the entire opening');
     assert(report.pairedHits>=5 && report.headrestGap>.055,'the cage diagonal must clear the back of the driver headrest');
     for(const {side,z,shades} of report.bumperBands){
       const luma=shades.map(rgb=>.2126*(rgb>>16)+.7152*((rgb>>8)&255)+.0722*(rgb&255));
@@ -250,6 +279,7 @@ async function check(){
     assert(Math.abs(center[0])<.01 && center[1]>.64 && center[1]<.70 && center[2]>2 && center[2]<2.17
       && width>.33 && width<.36 && height>.15 && height<.19,'the road and show plates share one high boot-lid mount');
     assert.deepEqual(report.garnish,['paint','garnish','garnish','paint'],'the Toyota lift handle sits between painted shoulders');
+    assert(report.deckDepartureMm.every(mm=>mm<1.5),'the painted lid below the glass must continue evenly to the spoiler without a hump or hollow');
     const {wing,guide}=report;
     assert(wing.height>.93 && wing.height<.97 && wing.flatnessMm<1.5 && wing.edgeRunoutMm<1.5 &&
       wing.edgeZ>2.10 && wing.edgeZ<2.15 && wing.endHeight.every(y=>wing.height-y>.045 && wing.height-y<.15),

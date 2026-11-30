@@ -1,12 +1,13 @@
-// With dist served locally, run: node tools/bake-car-occlusion.cjs <game URL>
+// Run: node tools/bake-car-occlusion.cjs <game URL> [output.webp] [vehicle ID]
 // Requires Playwright, Chromium and sharp. CHROME_BIN can select installed Chrome.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {chromium} = require('playwright');
 const sharp = require('sharp');
 
-function bakeInBrowser() {
-  const T=THREE, model=TougeNeo86.create();
+function bakeInBrowser(id) {
+  const T=THREE, builder=id==='neo86'?TougeNeo86:id==='ae86'?TougeAE86:TougeRivalModels;
+  const model=builder.create(id);
   const {parts,spaces}=TougeCarOcclusion.catalogue(model);
   const samples=64, golden=2.39996322972865;
   const directions=Array.from({length:samples},(_,i)=>{
@@ -108,9 +109,11 @@ function bakeInBrowser() {
   }
   const stats=[];
   for(const space of spaces) {
+    const receivers=parts.filter(part=>part.space===space);
+    if(!receivers.length)continue; // Some cars share the front and rear brake casting.
     const query=visibilityQuery(space.casters),cache=new Map();
     let total=0,mean=0;
-    for(const part of parts.filter(p=>p.space===space)){
+    for(const part of receivers){
       const geo=part.mesh.geometry,pos=geo.attributes.position,n=geo.attributes.normal;
       normMatrix.getNormalMatrix(part.matrix);
       part.bytes=new Uint8Array(pos.count);
@@ -143,20 +146,21 @@ function bakeInBrowser() {
 
 async function bake(){
   const url=process.argv[2]||'http://127.0.0.1:8477/';
-  const output=process.argv[3]||path.join(__dirname,'../dist/assets/art/neo86-occlusion.webp');
+  const id=process.argv[4]||'neo86';
+  const output=process.argv[3]||path.join(__dirname,'../dist/assets/art/'+id+'-occlusion.webp');
   const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||undefined});
   try{
     const page=await browser.newPage();await page.goto(url);
     if(!await page.evaluate(()=>Boolean(window.TougeCarOcclusion))){
       await page.addScriptTag({path:path.join(__dirname,'../dist/js/neo-occlusion.js')});
     }
-    const result=await page.evaluate(bakeInBrowser);
+    const result=await page.evaluate(bakeInBrowser,id);
     const data=Buffer.from(result.data,'base64'),width=256,height=Math.ceil(data.length/(3*width));
     const pixels=Buffer.alloc(3*width*height);data.copy(pixels);
     const compressed=await sharp(pixels,{raw:{width,height,channels:3}}).webp({lossless:true,effort:6}).toBuffer();
     const temp=output+'.'+process.pid+'.tmp';
     await fs.writeFile(temp,compressed);await fs.rename(temp,output);
-    console.log(JSON.stringify({parts:result.parts,verticesAndHeaders:data.length,bytes:compressed.length,stats:result.stats}));
+    console.log(JSON.stringify({id,parts:result.parts,verticesAndHeaders:data.length,bytes:compressed.length,stats:result.stats}));
   }finally{await browser.close();}
 }
 bake().catch(error=>{console.error(error);process.exitCode=1;});

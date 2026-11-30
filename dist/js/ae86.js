@@ -19,6 +19,7 @@
   // Toyota/JAF A-5275. Overhangs of .835 / .970 m meet the bumper faces.
   const frontAxle = -1.269, rearAxle = 1.131, tireRadius = .2888;
   const frontTrack = 1.355 / 2, rearTrack = 1.345 / 2;
+  const hatchFoot=1.906;
 
   function sample(stations, z) {
     for (let i = 1; i < stations.length; i++) {
@@ -209,7 +210,7 @@
     [.69,.801],[rearAxle,.808034],[1.64,.800],[1.83,.787],[1.98,.750]];
   const heights = [[-1.98, 0.620], [-1.85, 0.662], [-1.56, 0.704], [-1.16, 0.741], [-0.81, 0.789],
     [-0.50, 0.789], [0.0, 0.794], [0.58, 0.800], [1.20, 0.807], [1.58, 0.819],
-    [1.78, 0.834], [1.89, 0.826], [1.98, 0.784]];
+    [1.78, 0.836], [hatchFoot, 0.846], [1.95, 0.840], [1.98, 0.833]];
   const deck = z => sample(heights, z);
   const width = z => sample(widths, z);
   function sideAt(s, z, y, lift = 0) {
@@ -240,7 +241,7 @@
   }
   function shell(b) {
     const zs = new Set([...widths, ...heights].map(p => p[0]));
-    zs.add(-0.80); zs.add(1.775);
+    zs.add(-0.80);
     for (const axle of [frontAxle, rearAxle]) {
       for (let i = 0; i <= 22; i++) zs.add(axle - archR * Math.cos(i * Math.PI / 22));
       zs.add(axle - archR - 0.0003); zs.add(axle + archR + 0.0003);
@@ -264,7 +265,7 @@
             quadUV,corners.map(([z,y])=>sideNormal(s,z,y)));
         }
         // Leave the cabin open under the windows; the parcel shelf sits inside it.
-        const inside = (a + c) * 0.5 > -0.80 && (a + c) * 0.5 < 1.775;
+        const inside = (a + c) * 0.5 > -0.80 && (a + c) * 0.5 < hatchFoot;
         const innerAt = z => inside ? s * (width(z) - 0.108) : 0;
         const outerAt = z => s * (width(z) - 0.048);
         b.patch('paint',inside?2:16,2,(u,v)=>{
@@ -337,33 +338,42 @@
   }
 
   function cabinSide(s, z, y, lift = 0) {
-    return [s * (mix(0.748, 0.606, clamp((y - 0.790) / 0.498, 0, 1)) + lift), y, z];
+    const railAt=h=>mix(.748,.606,clamp((h-.790)/.496,0,1));
+    const taper=THREE.MathUtils.smoothstep(z,1.04,hatchFoot);
+    const end=width(hatchFoot)-.048-railAt(deck(hatchFoot));
+    return [s*(railAt(y)+taper*end+lift),y,z];
   }
   function panePoint(isRear, u, v) {
     const curved = 1 - u * u;
     const crown=curved*Math.sin(v*Math.PI);
-    const x = u * mix(isRear ? 0.738 : 0.748, 0.606, v);
-    const y = mix(isRear ? 0.832 : 0.789, 1.286, v) + curved * mix(0.009, 0.035, v) + crown * (isRear?.012:.008);
-    const z = isRear ? mix(1.778, 0.664, v) + 0.031 * crown
-      : mix(-0.815, -0.246, v) - 0.024 * crown;
-    return [x, y, z];
+    if(isRear){
+      // The three-door hatch runs down to a short fold above the lamp panel.
+      // Its bottom row and the top of the quarters are the same stamping.
+      const foot=hoodAt(hatchFoot,u*(width(hatchFoot)-.048));
+      return [mix(foot[0],u*.606,v),mix(foot[1],1.286+curved*.035,v)+.006*crown,
+        mix(hatchFoot,.664,v)+.014*crown];
+    }
+    return [u*mix(.748,.606,v),mix(.789,1.286,v)+curved*mix(.009,.035,v)+.008*crown,
+      mix(-.815,-.246,v)-.024*crown];
   }
   function glazedOpening(b,back) {
     // One curved stamping carries the opening, rolled rubber and glass. Share
     // their boundary vertices so thin reflections hold together from the chase.
-    const facing=[0,1,back?1:-1],across=32,along=10;
-    const width=back?.923:.947,sill=back?.077:.040,head=back?.952:.966;
+    const facing=[0,1,back?1:-1],across=back?44:32,along=back?16:10;
+    const width=back?.948:.947,sill=back?.033:.040,head=back?.960:.966;
+    const acrossPane=q=>back?q*(1.32-.32*q*q):q;
     const outer=opening(1,0,1,0),seal=opening(width,sill,head,1);
-    const glass=opening(width-.020,sill+.019,head-.020,.86);
+    const glass=opening(width-(back?.016:.020),sill+(back?.013:.019),head-(back?.015:.020),.86);
     function opening(halfWidth,bottom,top,radius){
       return (u,v)=>{
         const edge=clamp((Math.abs(u)-.90)/.10,0,1);
         const corner=radius*(1-Math.sqrt(Math.max(0,1-edge*edge)));
-        return panePoint(back,u*halfWidth,mix(bottom+.042*corner,top-.034*corner,v));
+        const toe=back?.028:.042,header=back?.026:.034;
+        return panePoint(back,u*halfWidth,mix(bottom+toe*corner,top-header*corner,v));
       };
     }
     function border(from,to,finish,color,bead){
-      const edges=[t=>[2*t-1,0],t=>[2*t-1,1],t=>[-1,t],t=>[1,t]];
+      const edges=[t=>[acrossPane(2*t-1),0],t=>[acrossPane(2*t-1),1],t=>[-1,t],t=>[1,t]];
       for(let i=0;i<edges.length;i++){
         b.patch(finish,i<2?across:along,bead?4:2,(t,v)=>{
           const [u,h]=edges[i](t),a=from(u,h),c=to(u,h);
@@ -374,46 +384,54 @@
     }
     border(outer,seal,'paint',white,0);
     border(seal,glass,'trim',0x232629,.004);
-    b.patch(back?'hatchGlass':'glass',across,along,(u,v)=>glass(2*u-1,v),facing,0xffffff);
+    b.patch(back?'hatchGlass':'glass',across,along,(u,v)=>glass(acrossPane(2*u-1),v),facing,0xffffff,
+      (u,v)=>[(acrossPane(2*u-1)+1)*.5,v]);
   }
   function glazing(b) {
     glazedOpening(b,false);glazedOpening(b,true);
     for (const s of [-1, 1]) {
       const plane = (finish, points, color, inset = 0) => b.face(finish, points.map(([z, y]) => cabinSide(s, z, y, inset)),
         [s, 0, 0], color);
-      const a = [-0.815, 0.789], f = [-0.246, 1.286], t = [0.664, 1.286], end = [1.778, 0.832];
+      const a = [-0.815, 0.789], f = [-0.246, 1.286], t = [0.664, 1.286], end = [hatchFoot,deck(hatchFoot)];
       const q0 = [-0.701, 0.817], q1 = [0.496, 0.827], q2 = [0.426, 1.240], q3 = [-0.201, 1.239];
-      const w0 = [0.552, 0.830], w1 = [1.483, 0.855], w2 = [0.615, 1.228], w3 = [0.485, 1.241];
+      const w0 = [0.552, 0.830], w1 = [1.499, 0.854], tip = [1.574,.904], w2 = [0.635, 1.228], w3 = [0.485, 1.241];
       plane('paint', [a, f, q3, q0], white);                         // A-pillar
       const aboveDoor = [q2[0], f[1]], aboveQuarter = [w3[0], f[1]];
       plane('paint', [f, aboveDoor, q2, q3], white);                  // roof rail
       plane('paint', [aboveDoor, aboveQuarter, w3, q2], white);
       plane('paint', [aboveQuarter, t, w2, w3], white);
-      plane('paint', [t, end, w1, w2], white);                       // C-pillar and hatch frame
+      // The fixed quarter glass has a clipped lower corner. Carry its two
+      // edges out to the actual liftback rail to form the pressed sail.
+      for(const [v0,v1,lo,hi] of [[0,.126,w1,tip],[.126,1,tip,w2]]){
+        b.patch('paint',5,v0?15:3,(u,v)=>{
+          const h=mix(v0,v1,v),z=mix(lo[0],hi[0],v),y=mix(lo[1],hi[1],v);
+          const edge=cabinSide(s,z,y),rail=panePoint(true,s,h);
+          const p=edge.map((value,i)=>mix(value,rail[i],u));
+          p[0]+=s*.007*Math.sin(Math.PI*u)*Math.sin(Math.PI*h);
+          return p;
+        },[s,.45,.20],white);
+      }
       plane('trim', [q1, w0, w3, q2], 0x25272b);                    // B-pillar
       const sill = [a, q0, q1, w0, w1, end];
-      const sillBottom = ([z]) => [z, sample([a,[0.50,0.799],end], z)];
+      const sillBottom = ([z]) => [z, hoodAt(z,cabinSide(s,z,deck(z))[0])[1]];
       for (let i = 1; i < sill.length; i++) {
         const a = sill[i-1], c = sill[i];
         plane('paint', [a, c, sillBottom(c), sillBottom(a)], white);
       }
       plane('sideGlass', [q0, q1, q2, q3], 0xffffff, -0.004);
-      plane('sideGlass', [w0, w1, w2, w3], 0xffffff, -0.004);
-      for (const outline of [[q0, q1, q2, q3], [w0, w1, w2, w3]]) {
+      plane('sideGlass', [w0, w1, tip, w2, w3], 0xffffff, -0.004);
+      for (const outline of [[q0, q1, q2, q3], [w0, w1, tip, w2, w3]]) {
         for (let j = 0; j < outline.length; j++) {
           const n = (j + 1) % outline.length;
           rod(b, 'trim', cabinSide(s, ...outline[j], 0.002), cabinSide(s, ...outline[n], 0.002),
             j === 0 ? 0.012 : 0.009, 0x26282b, 5);
         }
       }
-      const quarterSlant = [1.68, 0.855];
-      rod(b, 'trim', cabinSide(s, 0.675, 1.269, 0.002), cabinSide(s, ...quarterSlant, 0.002),
-        0.0028, 0x747671, 4);
       // Fine steel rain gutter along the roof rail.
       rod(b, 'metal', cabinSide(s, -0.235, 1.278, 0.009), cabinSide(s, 0.664, 1.278, 0.009),
         0.006, 0x8a8b87, 5);
       rod(b, 'trim', cabinSide(s, -0.745, 0.805), cabinSide(s, 0.492, 0.816), 0.010, 0x2e3031);
-      rod(b, 'trim', cabinSide(s, 0.500, 0.816), cabinSide(s, 1.619, 0.846), 0.010, 0x2e3031);
+      rod(b, 'trim', cabinSide(s,w0[0],w0[1]-.006),cabinSide(s,w1[0],w1[1]-.006),.006,0x2e3031);
       // Triangular mounting base and angular, folded door mirrors.
       plane('trim', [[-0.700, 0.820], [-0.555, 0.820], [-0.552, 0.932]], rubber);
       rod(b, 'trim', cabinSide(s, -0.595, 0.850), [s * 0.817, 0.863, -0.614], 0.020, graphite, 6, 0.026);
@@ -453,7 +471,9 @@
         rod(b,'metal',plus(p(mid),[0,.006,0]),claw,.003,0x4a4b49,5);
       }
     }
-    wiper(true, [0.25, 0.050], [0.045, 0.143], [-0.58, 0.231], [0.16, 0.144]);
+    const spindle=panePoint(true,.25,.022);
+    rod(b,'trim',spindle,plus(spindle,[0,.012,.005]),.012,0x292b2c,12);
+    wiper(true, [0.25, 0.022], [0.045, 0.099], [-0.58, 0.150], [0.16, 0.096]);
     wiper(false, [-0.39, 0.044], [-0.20, 0.073], [-0.37, 0.112], [0.11, 0.100]);
     wiper(false, [0.30, 0.043], [0.52, 0.075], [0.34, 0.104], [0.84, 0.119]);
   }
@@ -611,18 +631,28 @@
   }
 
   function rearFascia(b) {
-    const p=(x,y,lift=0)=>[x,y,1.980+.045*(1-(Math.abs(x)/.752)**4)+.024*(.68-y)+lift];
+    const p=(x,y,lift=0)=>{
+      const q=x/.751,shoulder=THREE.MathUtils.smoothstep(y,.705,.778);
+      const taper=shoulder*(sideAt(1,1.98,y)[0]-.751)*q**5;
+      return [x+taper,y,1.980+(.045+.024*(.68-y))*(1-q**4)+lift];
+    };
     const panel=(finish,x0,x1,y0,y1,color,lift=0,uv=quadUV)=>{
       const at=(u,v)=>p(mix(x0,x1,u),mix(y0,y1,v),lift);
       const shade=(u,v)=>[mix(uv[0][0],uv[1][0],u),mix(uv[0][1],uv[3][1],v)];
       b.patch(finish,Math.max(2,Math.ceil(Math.abs(x1-x0)/.085)),1,at,rear,color,shade);
     };
-    panel('paint',-.751,.751,.439,.787,white);
-    b.patch('paint',24,3,(u,v)=>{
-      const x=mix(-.750,.750,u);
-      const aft=p(x,.787),deck=hoodAt(1.965,x*.934);
-      return [mix(aft[0],deck[0],v),mix(aft[1],deck[1],v)+.007*Math.sin(Math.PI*v),mix(aft[2],deck[2],v)];
-    },up,white);
+    const brow=q=>deck(1.98)+.004*(1-q*q);
+    b.patch('paint',40,8,(u,v)=>{
+      const q=2*u-1;return p(.751*q,mix(.439,brow(q),v));
+    },rear,white);
+    // Rolled transverse fold above the badges. The short upper return starts
+    // exactly at the last deck row and curls into the upright hatch face.
+    const fold=(q,v)=>{
+      const a=hoodAt(1.98,q*(width(1.98)-.048)),c=p(.751*q,brow(q));
+      const mid=[mix(a[0],c[0],.72),c[1]+.0045*(1-q*q),c[2]];
+      return a.map((x,i)=>(1-v)**2*x+2*v*(1-v)*mid[i]+v*v*c[i]);
+    };
+    b.patch('paint',40,6,(u,v)=>fold(2*u-1,v),[0,1,1],white);
     // Glossy continuous zenki garnish, with a fresh black edge around the
     // two fluted combinations and the registration recess.
     panel('blackTrim',-.746,.746,.481,.704,0x16181a,.006);
@@ -656,9 +686,9 @@
         },[side,0,1],color);
       }
     }
-    panel('marks',-.664,-.346,.731,.767,0xffffff,.0035,atlasUV('apex'));
-    panel('marks',.467,.688,.721,.754,0xffffff,.0035,atlasUV('tailBadge'));
-    rod(b,'metal',p(.008,.767,.002),p(.008,.767,.009),.0115,0x484c4d,12);
+    panel('marks',-.664,-.346,.744,.780,0xffffff,.0035,atlasUV('apex'));
+    panel('marks',.467,.688,.741,.774,0xffffff,.0035,atlasUV('tailBadge'));
+    rod(b,'metal',p(.008,.784,.002),p(.008,.784,.009),.0115,0x484c4d,12);
     panel('blackTrim',-.241,.241,.477,.696,0x27292b,.012);
     panel('marks',-.063,.063,.665,.689,0xffffff,.017,atlasUV('maker'));
     panel('trim',-.169,.169,.480,.653,0x373534,.018);
@@ -667,12 +697,15 @@
       box(b,'blackTrim',p(side*.197,.544,.029),[.053,.055,.027],0x232629);
       box(b,'lens',p(side*.174,.546,.031),[.007,.034,.014],0xe3e5d6);
     }
-    // Two stamped hatch corners run into the upper edge of the lamp trim.
+    // Follow the actual hatch skin from the hinge, around the rolled fold
+    // and down to the lamp garnish. The gap stays seated through each corner.
     for(const side of [-1,1]){
-      const hatchSeam=[
-        panePoint(true,side*.984,.014),hoodAt(1.863,side*.723,.001),p(side*.718,.787,.001),
-        p(side*.717,.758,.001),p(side*.711,.712,.001)];
-      tube(b,'trim',hatchSeam,.0027,0x414342,5);
+      const q=.979*side,seam=[];
+      for(let i=0;i<=24;i++)seam.push(plus(panePoint(true,q,1-i/24),[0,.0013,0]));
+      for(const z of [1.95,1.98])seam.push(hoodAt(z,q*(width(z)-.048),.0013));
+      for(let i=1;i<=6;i++)seam.push(plus(fold(q,i/6),[0,.0012,.0012]));
+      for(const y of [.806,.780,.755,.731,.712])seam.push(p(q*.751,y,.0014));
+      tube(b,'trim',seam,.0019,0x373a39,6);
     }
     // Rolled stainless exhaust tip with a recessed, open bore.
     const tip = (r, z, a) => [-0.555 + r * Math.cos(a), 0.227 + r * Math.sin(a), z];
@@ -907,7 +940,7 @@
       finishes.fog.emissiveIntensity=night?.82:.025;
     }
     setNight(false);
-    return {group,body,driver,suspension,wheels,setMotion,setDisplayMode,setNight,
+    return {group,body,driver,suspension,wheels,setMotion,setDisplayMode,setNight,headlampPoses:[lampsUp,lampsDown],
       mounts:{headlamp:[.535,.75,-1.87],tailLamp:[.555,2.025],bonnetEye:[.14,1.04,-.77],bonnetLook:[.14,.52,-30],shadowSize:[2.28,4.65]},
       exhaustOutlets:[{position:[-.555,.227,2.079],direction:[0,0,1]}],
       axles:{front:frontAxle,rear:rearAxle,frontTrack,rearTrack,halfTrack:(frontTrack+rearTrack)/2,radius:tireRadius}};

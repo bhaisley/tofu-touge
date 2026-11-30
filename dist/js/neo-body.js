@@ -54,13 +54,14 @@
   // the deck at nearly one height before turning up into the short corners.
   const glassSill=a=>{
     const r=a*a,center=Math.max(0,1-r/.54);
-    return 1.552-r*(.090+.024*r)+.024*center*center;
+    return 1.552-r*(.118+.026*r)+.024*center*center;
   };
   const glassRow=v=>.42*v+.58*v*v*(3-2*v);
+  const glassRows=36;
   const glassStation=(a,t)=>mix(glassHeader(a),glassSill(a),t);
   const sailStations=[sideGlassEnd];
-  for(let i=1;i<=50;i++){
-    const z=glassStation(1,glassRow(i/50));
+  for(let i=1;i<=glassRows;i++){
+    const z=glassStation(1,glassRow(i/glassRows));
     if(z>sideGlassEnd)sailStations.push(z);
   }
   for(let i=1;i<=7;i++)sailStations.push(mix(glassSill(1),backCab,i/7));
@@ -133,9 +134,27 @@
         -.0131*smooth(-.22,.12,z);
     };
     const rearZ=(z,a)=>z+glassBow(z)*(1-a*a);
+    const sillHeight=a=>1.039-.010*a*a-.035*smooth(.818,1,a);
+    const sillSlope=a=>-.310+.028*a*a;
+    const bladeHeight=.948,flatFrom=1.888,lidWidth=widthAt(backCab);
+    const lidWeight=x=>1-smooth(.575,.791,Math.abs(x));
+    // Integrating a smooth change of slope gives the stamping a tangent
+    // at the glass, a straight middle section, and a soft landing on the lip.
+    const ramp=(travel,length)=>{
+      const t=clamp(travel/length);
+      return length*t*t*t*(1-.5*t)+Math.max(0,travel-length);
+    };
+    function lidHeight(z,a){
+      if(z>=flatFrom)return bladeHeight;
+      const sill=rearZ(glassSill(a),a),height=sillHeight(a),slope=sillSlope(a);
+      const enter=.046,land=.095,run=flatFrom-sill,d=z-sill;
+      const grade=(bladeHeight-height-slope*enter*.5)/(run-(enter+land)*.5);
+      return height+slope*d+(grade-slope)*ramp(d,enter)-grade*ramp(d-run+land,land);
+    }
+    const rearLid={flatFrom,weight:lidWeight,at:(x,z)=>lidHeight(z,clamp(Math.abs(x)/lidWidth))};
     const blendStart=.525;
-    // In the ZN8 side elevation the rear glass falls in one shallow sweep.
-    // A second tangent-matched span turns its painted reveal onto the trunk.
+    // The backlight meets the boot at the same height and rake all around
+    // the lower bond. Outside the lid the painted sail rolls into the wing.
     const curves=new Map();
     const hermite=(t,y0,y1,m0,m1)=>{
       const t2=t*t,t3=t2*t;
@@ -145,9 +164,9 @@
       let rail=curves.get(a);
       if(!rail){
         const start=rearZ(blendStart,a),cut=rearZ(glassSill(a),a),span=cut-start;
-        const sill=1.039-.010*a*a-.035*smooth(.818,1,a);
-        const slope=-.310+.028*a*a;
-        rail={start,span,y0:roofAt(blendStart,a),y1:sill,
+        const header=rearZ(glassHeader(a),a),headerT=(header-start)/span;
+        const sill=sillHeight(a),slope=sillSlope(a);
+        rail={start,span,header,headerCrown:(4*headerT*(1-headerT))**2,y0:roofAt(blendStart,a),y1:sill,
           m0:span*(roofAt(blendStart+.001,a)-roofAt(blendStart-.001,a))/
             (rearZ(blendStart+.001,a)-rearZ(blendStart-.001,a)),m1:span*slope};
         const tailX=a*widthAt(backCab),cap=at=>deck(at,tailX/profile.halfWidth(at))[1],reach=backCab-cut;
@@ -155,10 +174,19 @@
           m0:slope*reach,m1:reach*(cap(backCab+.001)-cap(backCab-.001))/.002};
         curves.set(a,rail);
       }
-      if(z>=backCab)return deck(physical,x/profile.halfWidth(physical))[1];
       const r=rail.reveal;
-      if(physical>r.cut)return hermite(clamp((physical-r.cut)/r.reach),r.y0,r.y1,r.m0,r.m1);
-      return hermite(clamp((physical-rail.start)/rail.span),rail.y0,rail.y1,rail.m0,rail.m1);
+      if(physical>=r.cut){
+        const wing=z>=backCab?deck(physical,x/profile.halfWidth(physical))[1]:
+          hermite(clamp((physical-r.cut)/r.reach),r.y0,r.y1,r.m0,r.m1);
+        return mix(wing,lidHeight(physical,a),lidWeight(x));
+      }
+      // A broad transverse crown lets one reflection sweep across the pane.
+      // Anchor the header to the existing roof and fade the correction down
+      // the rake, keeping the low opening and the tangent into the deck.
+      const t=clamp((physical-rail.start)/rail.span),v=clamp((physical-rail.header)/(r.cut-rail.header));
+      const bend=4*t*(1-t),anchor=smooth(rail.start,rail.header,physical)*(1-smooth(0,1,v));
+      const crown=.025*(1-1.70*a*a-.30*a**4)*(bend*bend-rail.headerCrown*anchor);
+      return hermite(t,rail.y0,rail.y1,rail.m0,rail.m1)+crown;
     }
     function rawCanopy(z,u) {
       const a=Math.abs(u),frontBlend=smooth(frontCab,frontCab+.105,z),edge=deck(z,u*footU(z));
@@ -198,7 +226,7 @@
       p[0]-=s*recess;
       return p;
     }
-    return {outer,deck,outerU,foot,footU,widthAt,canopy,cabinSide};
+    return {outer,deck,outerU,foot,footU,widthAt,canopy,cabinSide,rearLid};
   }
 
   function sheetMetal(api,body) {
@@ -245,7 +273,7 @@
     const bonnets=(z,u)=>deck(z,(u*2-1)*outerU(z));
     b.patch('paint',36,38,(u,v)=>bonnets(mix(profile.frontZ,frontCab,v),u),up,white);
     // The fascia continues this same deck from the backlight through the ducktail.
-    api.rearDeck={start:backCab,deck,footU,outerU};
+    api.rearDeck={start:backCab,deck,footU,outerU,lid:body.rearLid};
     const seam=(s,z)=>{
       const frac=mix(.59,.758,smooth(profile.frontZ,frontCab,z));
       const p=deck(z,s*frac);p[1]+=.0014;return p;
@@ -427,16 +455,24 @@
     const edges=new Map();
     const half=t=>{
       if(edges.has(t))return edges.get(t);
-      const span=mix(.543,.608,t)+.012*Math.sin(pi*t)
-        -corner(t,.115,.052,.23)-corner(1-t,.082,.029);
+      const span=mix(.543,.622,t)+.012*Math.sin(pi*t)
+        -corner(t,.115,.052,.23)-corner(1-t,.117,.039);
       let a=.79;
       for(let i=0;i<3;i++)a=span/widthAt(station(a,t));
       edges.set(t,a);return a;
     };
     const row=glassRow;
     const point=(a,t)=>canopy(station(a,t),a);
-    const rim=(a,t)=>{
-      const p=point(a,t);p[1]+=.0007;return p;
+    // Stations across the stamped opening, rubber bond and glass edge are
+    // shared. The tempered pane sits just below the paint at the reveal.
+    const paneInset=.0052,paneDrop=.0021;
+    const atReveal=(q,t,inset,drop)=>{
+      const margin=inset/(glassSill(0)-glassHeader(0));
+      const v=mix(margin,1-margin,t),edge=half(v);
+      const a=q*(edge-inset/widthAt(station(edge,v)));
+      const p=point(a,v);
+      p[1]-=drop;p[2]-=.26*drop;
+      return p;
     };
     // Give the aperture, pillars and deck identical vertices on their shared
     // silhouette. In close views a mismatched tessellation leaves bright pinholes.
@@ -451,20 +487,29 @@
       const pillar=(u,v)=>{
         const t=row(v);return point(s*mix(half(t),1,u),t);
       };
-      b.patch('paint',6,50,pillar,facing,white);
-      b.patch('interior',6,50,(u,v)=>{
+      b.patch('paint',6,glassRows,pillar,facing,white);
+      b.patch('interior',6,glassRows,(u,v)=>{
         const p=pillar(u,v);p[0]-=s*(.006+.016*u);p[1]-=.017;return p;
       },[-s*.28,-1,-.42],0x383d3c);
     }
-    b.patch('hatchGlass',56,50,(u,v)=>{
-      const t=row(v);return point((2*u-1)*half(t),t);
-    },facing,0xffffff,(u,v)=>[u,1-row(v)]);
-    const bead=[];
-    for(let i=0;i<56;i++)bead.push(rim(half(0)*(2*i/56-1),0));
-    for(let i=0;i<50;i++){const t=row(i/50);bead.push(rim(half(t),t));}
-    for(let i=0;i<56;i++)bead.push(rim(half(1)*(1-2*i/56),1));
-    for(let i=50;i>=0;i--){const t=row(i/50);bead.push(rim(-half(t),t));}
-    tube(b,'rubber',bead,.0016,weatherstrip,6);
+    b.patch('hatchGlass',56,glassRows,(u,v)=>atReveal(2*u-1,row(v),paneInset,paneDrop),
+      facing,0xffffff,(u,v)=>[u,1-row(v)]);
+    const perimeter=[
+      [56,u=>[2*u-1,0]],[glassRows,u=>[1,row(u)]],
+      [56,u=>[1-2*u,1]],[glassRows,u=>[-1,row(1-u)]]
+    ];
+    for(const [segments,path] of perimeter){
+      for(const [material,i0,d0,i1,d1,color] of [
+        ['paint',0,0,.0012,.0011,white],
+        ['rubber',.0012,.0011,.0039,.0039,weatherstrip],
+        ['blackGlass',.0039,.0039,paneInset,paneDrop,0x26312f]
+      ]){
+        b.patch(material,segments,1,(u,v)=>{
+          const [q,t]=path(u);
+          return atReveal(q,t,mix(i0,i1,v),mix(d0,d1,v));
+        },facing,color);
+      }
+    }
 
     // Trace the stamped corner in physical plan. Its z station and the canopy
     // parameter differ because the bonded glass bows aft across its width.
