@@ -77,14 +77,22 @@
     return material;
   }
 
+  function canFilterHDR(renderer){
+    const ext=renderer.extensions;
+    if(renderer.capabilities.isWebGL2)return ext.has('EXT_color_buffer_float')||ext.has('EXT_color_buffer_half_float');
+    return ext.has('OES_texture_half_float') && ext.has('OES_texture_half_float_linear') &&
+      ext.has('EXT_color_buffer_half_float');
+  }
+
   function makeSky(scene, renderer,course) {
+    const filtered=canFilterHDR(renderer);
     const fuji=course?.mapId==='fuji';
     const landscape=fuji?TougeFuji.horizonSource:horizonSource;
     const keyLight=fuji?TougeFuji.sunDirection:sunlight;
     const material = new T.ShaderMaterial({
       side: T.BackSide, depthWrite: false, fog: false, toneMapped: false,
       extensions:{derivatives:true},
-      uniforms: {panorama: {value: null}, ready: {value: 0}, sunlight: {value:keyLight}, radiance: {value: 0},
+      uniforms: {panorama: {value: null}, incidentSky:{value:null}, measured:{value:0},ready: {value: 0}, sunlight: {value:keyLight}, radiance: {value: 0},
         ...(fuji?{lakeMap:{value:null},lakeTime:{value:0}}:{}),
         night:{value:0},moonlight:{value:moonlight},skyOrigin:{value:fuji?course.at(course.splits[0]-22):new T.Vector3()}},
       vertexShader: `varying vec3 direction;
@@ -96,7 +104,8 @@
       fragmentShader: `varying vec3 direction;
         ${landscape}
         uniform vec3 sunlight;
-        uniform float radiance;
+        uniform float radiance, measured;
+        uniform highp sampler2D incidentSky;
         float starSeed(vec2 p){
           vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
           q+=dot(q,q.yzx+33.33);
@@ -133,14 +142,23 @@
                 +.67*exp(-25.*dot(disc-vec2(-.30,.41),disc-vec2(-.30,.41)))
                 +.46*exp(-31.*dot(disc-vec2(.25,-.32),disc-vec2(.25,-.32)));
               vec3 face=vec3(.94,.97,.99)*(.13+.87*phase)*(.96-.27*maria);
-              sky=mix(sky,face*(1.+4.0*radiance),lunar);
+              sky=mix(sky,face*(1.85+3.15*radiance),lunar);
             }
           }else
           ${fuji?'#endif':''}
           if(night<.5){
-            // Recover the photographed sun's radiance for the lighting probe.
-            float solarDisc=smoothstep(.99968,.99998,dot(d,sunlight));
-            sky+=vec3(4.0,3.0,1.7)*solarDisc*radiance;
+            // Recover highlights at the existing photographic disc only.
+            float hot=smoothstep(.67,.98,dot(sky,vec3(.24,.66,.10)));
+            sky+=hot*vec3(3.6,2.65,1.6)*smoothstep(.997,.9999,dot(d,sunlight));
+          }
+          if(radiance>.5 && measured>.5 && d.y>0.){
+            // Decode the HDR upper hemisphere before GGX prefiltering. Below
+            // the skyline keep the real course, with no second sun baked in.
+            vec2 lightUV=vec2(.5+atan(d.x,-d.z)/6.2831853,asin(clamp(d.y,0.,1.))*.63661977);
+            vec3 light=exp2(texture2D(incidentSky,lightUV).rgb*14.-10.)-vec3(.0009765625);
+            float air=smoothstep(${fuji?'.045,.29':'.065,.34'},d.y);
+            ${fuji?'':'air*=1.-.65*night*step(.997,dot(d,moonlight));'}
+            sky=mix(sky,light,air);
           }
           gl_FragColor = vec4(sky, 1.);
           #include <colorspace_fragment>
@@ -153,15 +171,19 @@
     sky.name = 'Haruna dawn'; sky.frustumCulled = false; sky.renderOrder = fuji ? 1000 : -100;
     sky.userData.fuji=fuji;sky.userData.horizonSource=landscape;
     scene.add(sky);
-    const environments=[null,null],panoramas=[null,null],loading=[];
+    const environments=[null,null],panoramas=[null,null],loading=[],lights=[],lighting=[];
+    const hdr=fuji?['mikuni-afternoon','mikuni-blue-hour']:['haruna-dawn','haruna-night'];
+    let released=false;
     const files=fuji?['mikuni-afternoon-horizon.webp','mikuni-blue-hour-horizon.webp']:['haruna-sky.webp'];
     let lakeLoaded=!fuji;
     function applySky(){
-      if(renderer.getContext().isContextLost())return;
+      if(released || renderer.getContext().isContextLost())return;
       const key=material.uniforms.night.value;
       material.uniforms.panorama.value=panoramas[fuji?key:0];
+      material.uniforms.incidentSky.value=lights[key]||null;
+      material.uniforms.measured.value=lights[key]?1:0;
       material.uniforms.ready.value=material.uniforms.panorama.value && lakeLoaded?1:0;
-      if(!material.uniforms.ready.value){scene.environment=null;return;}
+      if(!filtered || !material.uniforms.ready.value || lights[key]===undefined){scene.environment=null;return;}
       if(!environments[key]){
         const capture = new T.Scene();
         const dome = new T.Mesh(geometry, material); dome.frustumCulled = false; capture.add(dome);
@@ -186,6 +208,16 @@
     sky.userData.setNight=night=>{
       const key=night?1:0,index=fuji?key:0;
       material.uniforms.night.value=key;
+      if(!lighting[key]){
+        const name=hdr[key]+'-radiance.webp';
+        lighting[key]=loader.loadAsync(window.TougeArtURLs?.[name]||'assets/art/'+name).then(map=>{
+          if(released){map.dispose();return;}
+          map.name=hdr[key]+' | log HDR sky';
+          map.wrapS=T.RepeatWrapping;map.colorSpace=T.NoColorSpace;
+          map.generateMipmaps=false;map.minFilter=T.LinearFilter;
+          lights[key]=map;
+        },()=>{lights[key]=null;}).then(()=>{if(material.uniforms.night.value===key)applySky();});
+      }
       sky.name=fuji?(night?'Mikuni blue hour':'Mikuni afternoon'):(night?'Moon above Haruna Pass':'Haruna dawn');
       if(!loading[index]){
         // Each 4096 x 1024 survey decodes to 16 MiB before mipmaps. Load the
@@ -198,7 +230,12 @@
       }
       applySky();
     };
-    sky.userData.whenReady=()=>Promise.all([lakeReady,loading[fuji?material.uniforms.night.value:0]]);
+    sky.userData.whenReady=()=>Promise.all([lakeReady,loading[fuji?material.uniforms.night.value:0],lighting[material.uniforms.night.value]]);
+    sky.userData.release=()=>{
+      released=true;
+      for(const texture of [...environments,...panoramas,...lights,material.uniforms.lakeMap?.value])texture?.dispose();
+      geometry.dispose();material.dispose();
+    };
     return sky;
   }
 
@@ -219,7 +256,8 @@
         .replace('#include <project_vertex>', `#include <project_vertex>
           passLand=(modelMatrix*vec4(transformed,1.)).xyz; passRim=rim; passGrass=grassCover;
           passSlope=mat3(modelMatrix)*normal;`);
-      shader.fragmentShader = 'uniform sampler2D cliff,cliffSurface;\n' + surfaceVaryings + sky.userData.horizonSource + TougeGrass.surfaceShader(renderer) + shader.fragmentShader
+      const rockSource=renderer.capabilities.maxTextures<9?'#define COMPACT_CUT\n':'uniform sampler2D cliff,cliffSurface;\n';
+      shader.fragmentShader = rockSource + surfaceVaryings + sky.userData.horizonSource + TougeGrass.surfaceShader(renderer) + shader.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
           // Thin soil exposes bedrock along the steeper faces. Project each
           // scan vertically so its grain retains scale on the pitch of the cut.
@@ -230,6 +268,9 @@
           float strata=.51+.24*sin(passLand.y*.47+passLand.x*.069)+.18*sin(passLand.z*.14+sin(passLand.x*.073));
           float exposure=smoothstep(.12,.31,1.-abs(slopeNormal.y))*smoothstep(.32,.68,strata)*.84;
           vec3 rockData=vec3(.5,.5,.79);
+          #ifdef COMPACT_CUT
+            exposure=0.;
+          #else
           if(exposure>.004){
             vec2 uvZ=vec2(passLand.x*sign(slopeNormal.z),passLand.y)/3.2;
             vec2 uvX=vec2(-passLand.z*sign(slopeNormal.x),passLand.y)/3.2;
@@ -237,7 +278,8 @@
             vec3 beds=mix(texture2D(cliff,uvZ).rgb,texture2D(cliff,uvX).rgb,aspect);
             rockData=mix(texture2D(cliffSurface,uvZ).rgb,texture2D(cliffSurface,uvX).rgb,aspect);
             diffuseColor.rgb=mix(diffuseColor.rgb,beds*vec3(.89,.93,.92),exposure);
-          }`)
+          }
+          #endif`)
         .replace('#include <color_fragment>','diffuseColor.rgb*=meadowTint(vColor,grass.cover*(1.-exposure));')
         .replace('roughness * scan.b','roughness * mix(mix(scan.b,grass.relief.b,grass.cover),rockData.b,exposure)')
         .replace('vec2 scanXY = scan.rg *','vec2 scanXY = mix(scan.rg,grass.relief.rg,grass.cover) *')
@@ -280,12 +322,12 @@
     sun.userData.setNight=night=>{
       sun.userData.night=night;sun.color.setHex(night?0xc1d2ec:0xffe0b8);sun.intensity=night?.21:2.65;
       ambient.color.setHex(night?0x9bb7de:0xe0eaf2);ambient.groundColor.setHex(night?0x515367:0x806e58);
-      ambient.intensity=night?.36:.86;
+      ambient.intensity=night?.295:.48;
       sun.userData.shadowFrame=night?blueHour:afternoon;
       if(fuji){
         sun.color.setHex(night?0xffd2be:0xffdbad);sun.intensity=night?.47:2.35;
         ambient.color.setHex(night?0xc1cef0:0xdce9ed);ambient.groundColor.setHex(night?0x675e72:0x968367);
-        ambient.intensity=night?.69:.94;
+        ambient.intensity=night?.46:.56;
       }
     };
     sun.castShadow = true;
@@ -326,5 +368,6 @@
     sun.target.updateMatrixWorld();
   }
 
-  window.TougeLighting = {scannedSurface, detailTerrainMaterial, makeSky, makeSun, trackSun,headlampPattern};
+  function releaseMaps(){for(const tile of tiles.values())tile.dispose();}
+  window.TougeLighting = {releaseMaps,canFilterHDR,scannedSurface, detailTerrainMaterial, makeSky, makeSun, trackSun,headlampPattern};
 })();

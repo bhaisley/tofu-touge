@@ -69,6 +69,51 @@
     }
   };
 
+  // One piece of silvered glass per mirror, batched together. Use the
+  // car's ordinary rough specular lighting outside. The driving view can
+  // receive a single wide image for all three lenses.
+  function mirrorGlass(){
+    const m=new T.MeshStandardMaterial({color:0xdcebf2,metalness:.98,roughness:.065,envMapIntensity:1.15});
+    m.userData.routeReflections=true;
+    const u=m.userData.rearView={
+      roadBehind:{value:null},rearLive:{value:0},rearTurn:{value:new T.Matrix3()}
+    };
+    m.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,u);
+      shader.vertexShader='varying vec2 rearSlope;\n'+shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n rearSlope=uv;');
+      shader.fragmentShader='varying vec2 rearSlope; uniform float rearLive; uniform sampler2D roadBehind; uniform mat3 rearTurn;\n'+
+        shader.fragmentShader.replace('#include <opaque_fragment>',`
+          if(rearLive>.5){
+            // Reproject in between captures. The horizontal flip is the
+            // change of handedness at the mirror surface.
+            vec3 view=rearTurn*vec3(-rearSlope.x,rearSlope.y,-1.);
+            vec2 st=.5+view.xy/(vec2(1.8,.6)*max(-view.z,.01));
+            vec2 edge=min(st,1.-st);
+            float weight=.96*smoothstep(.0,.05,min(edge.x,edge.y));
+            vec3 road=texture2D(roadBehind,clamp(st,.0,1.)).rgb;
+            outgoingLight=mix(outgoingLight,road*vec3(.76,.84,.91),weight);
+          }
+          #include <opaque_fragment>`);
+    };
+    m.customProgramCacheKey=()=>'silvered-rear-view';
+    return m;
+  }
+  function aimMirrors(geometry){
+    const {position:p,uv}=geometry.attributes;
+    const pane=x=>x>.45?1:x<-.45?-1:0;
+    const bounds=[new T.Box3(),new T.Box3(),new T.Box3()],point=new T.Vector3();
+    for(let i=0;i<p.count;i++)bounds[1+pane(p.getX(i))].expandByPoint(point.fromBufferAttribute(p,i));
+    for(let i=0;i<p.count;i++){
+      const side=pane(p.getX(i)),{min,max}=bounds[side+1];
+      const x=(p.getX(i)-min.x)/(max.x-min.x)-.5;
+      const y=(p.getY(i)-min.y)/(max.y-min.y)-.5;
+      // Side glass is convex. The rear-view mirror is nearly flat.
+      uv.setXY(i,side*.343+x*(side?.57:.66),y*(side?.339:.181));
+    }
+    return bounds.map(b=>b.getBoundingSphere(new T.Sphere()));
+  }
+
   class GeometryBatch {
     constructor(materials){this.materials=materials;this.buffers=new Map();this.colors=new Map();}
     buffer(finish) {
@@ -121,6 +166,24 @@
         triangle(a,b,c);triangle(b,d,c);
       }
     }
+    // The reverse of a window surround is a dark seal or a trimmed pillar.
+    // Reuse its exact curved boundary. A second sampled curve leaves slits
+    // when looking up from a close interior camera. Batch into existing trim.
+    windowFrame(finish,...args) {
+      const data=this.buffer(finish),start=data.p.length/3,first=data.idx.length;
+      this.patch(finish,...args);
+      if(finish==='cloth'||/glass/i.test(finish))return;
+      const liner=this.buffer('cloth'),offset=liner.p.length/3-start;
+      const tone=this.color(finish==='paint'?0x404043:0x202026);
+      for(let i=start*3;i<data.p.length;i+=3){
+        liner.p.push(data.p[i],data.p[i+1],data.p[i+2]);
+        liner.n.push(-data.n[i],-data.n[i+1],-data.n[i+2]);
+        liner.c.push(tone.r,tone.g,tone.b);
+        liner.uv.push(data.uv[i/3*2],data.uv[i/3*2+1]);
+      }
+      for(let i=first;i<data.idx.length;i+=3)
+        liner.idx.push(data.idx[i]+offset,data.idx[i+2]+offset,data.idx[i+1]+offset);
+    }
     build(name) {
       const group=new T.Group();group.name=name;
       for(const [finish,data] of this.buffers) {
@@ -131,6 +194,7 @@
         geometry.setIndex(data.idx);geometry.computeBoundingSphere();
         const material=this.materials[finish],mesh=new T.Mesh(geometry,material);
         mesh.name=finish;
+        if(finish==='mirrors')mesh.userData.panes=aimMirrors(geometry);
         mesh.castShadow=!material.transparent && !['marks','tail','brake','stopLamp','head','fog','amber'].includes(finish);
         mesh.receiveShadow=true;
         group.add(mesh);
@@ -333,7 +397,10 @@
   function laminatedGlass(tint,absorption,map=null){
     const pane=new T.MeshPhysicalMaterial({vertexColors:true,roughness:.035,metalness:0,color:tint,map,ior:1.52,transparent:true,opacity:absorption,side:T.DoubleSide,
       depthWrite:false,envMapIntensity:1.40,specularIntensity:1});
-    pane.forceSinglePass=true;
+    // At grazing angles a curved pane can cover itself. Draw the dark
+    // cabin face before the sky reflection, including when both door
+    // windows share a batch. A single unsorted pass stripes the roofline.
+    pane.forceSinglePass=false;
     pane.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader
         .replace('#include <map_fragment>',`
@@ -356,7 +423,8 @@
         float layer = 1. - transmittance;
         vec3 skyReturn = vec3(0.);
         #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
-          skyReturn = returned * radiance;
+          // The outdoor probe is much brighter than the inside of the cabin.
+          skyReturn = returned * radiance * (gl_FrontFacing ? 1. : .08);
         #endif
         vec3 printLight = mix(diffuseColor.rgb * .55, totalDiffuse, innerPrint);
         outgoingLight = (skyReturn + reflectedLight.directSpecular + (layer-returned)*printLight) / max(layer,.001);
@@ -377,7 +445,7 @@
       satin:physical(.33,.12,{clearcoat:.48,clearcoatRoughness:.21,envMapIntensity:1.02}),
       flareGloss:physical(.19,.015,{color:0xbabbb9,ior:1.52,clearcoat:1,clearcoatRoughness:.055,envMapIntensity:1.04}),
       trim:standard(.52,.045),rubber:standard(.85,.015),tire:standard(.82,.015),
-      metal:standard(.29,.76),chrome:standard(.123,.92,{envMapIntensity:1.25}),
+      mirrors:mirrorGlass(),metal:standard(.29,.76),chrome:standard(.123,.92,{envMapIntensity:1.25}),
       wheel:standard(.32,.66),brakeSteel:standard(.39,.82),caliper:standard(.38,.38),cap:physical(.22,.17,{clearcoat:.65}),
       glass:glass(0x18251f,.24,windshieldPrint()),sideGlass:glass(0x15211c,.33),hatchGlass:glass(0x17221c,.37,heatedGlass()),
       blackGlass:physical(.12,.06,{clearcoat:.87,clearcoatRoughness:.08}),
@@ -459,7 +527,7 @@
     }
   }
 
-  window.TougeCarGeometry={GeometryBatch,box,rod,tube,texture,laminatedGlass,staged:model.staged};
+  window.TougeCarGeometry={GeometryBatch,box,rod,tube,texture,laminatedGlass,mirrorGlass,staged:model.staged};
   model.create=model.staged(function* createGR86() {
     const group=new T.Group();group.name='Toyota GR86 · NEO86';
     const suspension=new T.Group();suspension.name='Sprung chassis';suspension.rotation.order='ZXY';
@@ -467,18 +535,21 @@
     suspension.position.y=rollCenterHeight;
     const wheelCarrier=new T.Group();wheelCarrier.name='Wheel carriers';group.add(suspension,wheelCarrier);
     const materials=carMaterials(),displayPlate=bindDisplayPlate(materials.marks);
-    const b=new GeometryBatch(materials),driverBatch=new GeometryBatch(materials);
+    const b=new GeometryBatch(materials);
     const brakeLight={value:0},lampSources={},exhaustOutlets=[];
-    const api={b,driverBatch,Batch:GeometryBatch,materials,dims,profile,atlasUV,texture,box,rod,tube,wheelCarrier,lampSources,exhaustOutlets};
+    const api={b,Batch:GeometryBatch,materials,dims,profile,atlasUV,texture,box,rod,tube,wheelCarrier,lampSources,exhaustOutlets};
     yield;
     yield* buildPart(model.buildBody,api);
     yield* buildPart(model.buildFascias,api);
     bindLampSpill(materials,lampSources,brakeLight);
     const body=b.build('NEO86 bodywork');body.position.y=-suspension.position.y;suspension.add(body);
-    const driver=driverBatch.build('Driver');body.add(driver);
+    const {driver,steerDriver}=model.createDriver(materials);body.add(driver);
+    const controls=model.cockpitControls(materials,body,driver);
     yield;
     const wheels=yield* buildPart(model.buildWheels,api);
-    function setMotion({wheelAngle=0,rearWheelAngle=wheelAngle,steer=0,brake=0,bodyRoll=0,bodyPitch=0,suspensionOffsets}={}) {
+    function setMotion({speed=0,rpm=850,wheelAngle=0,rearWheelAngle=wheelAngle,steer=0,brake=0,bodyRoll=0,bodyPitch=0,suspensionOffsets}={}) {
+      controls.motion(steer,speed,rpm);
+      steerDriver(controls.wheel);
       // Leave a clearance margin within the measured 32 mm of travel at full lock.
       // The bump rubber progressively carries the sprung body during combined roll and dive.
       const freeTravel=.026,fullTravel=.030;
@@ -508,7 +579,18 @@
       materials.stopLamp.emissiveIntensity=.012+1.50*brakeLight.value;
     }
     function setDisplayMode(parked){driver.visible=!parked;displayPlate.value=parked?1:0;}
-    return {group,body,driver,suspension,wheels,exhaustOutlets,setMotion,setDisplayMode,axles:{front:dims.frontAxle,rear:dims.rearAxle,
+    function setNight(night){
+      controls.night(night);
+      // Filaments and faceted reflectors share the same dipped-beam state
+      // as the projected lights. Keep silver reflector detail in daylight.
+      materials.head.emissiveIntensity=night?1.34:.07;
+      materials.headFacet.emissiveIntensity=night?.965:.035;
+      materials.fog.emissiveIntensity=night?1.84:.31;
+      materials.fogFacet.emissiveIntensity=night?1.325:.16;
+    }
+    setNight(false);
+    return {group,body,driver,suspension,wheels,exhaustOutlets,setMotion,setDisplayMode,setNight,
+      mounts:{cabin:controls.view,headlamp:lampSources.headlamp},axles:{front:dims.frontAxle,rear:dims.rearAxle,
       frontTrack:dims.frontTrack,rearTrack:dims.rearTrack,halfTrack:(dims.frontTrack+dims.rearTrack)/2,radius:dims.tireRadius}};
   });
 })();

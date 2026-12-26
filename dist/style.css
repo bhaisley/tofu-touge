@@ -116,6 +116,11 @@ body[data-state="viewcar"] #viewport:active,#viewport.chase-orbit.orbiting{curso
 .car-actions .square{font:700 1.7rem/1 Cond,sans-serif}
 .car-actions .secondary{min-height:39px;padding:0 16px}
 @media(max-width:620px){#walkaround{align-items:start;flex-direction:column}.car-caption p{font-size:.75rem}.car-actions{margin-top:4px}}
+#walkaround.inside{justify-content:flex-end;align-items:flex-end;background:none}
+#walkaround.inside .car-caption{display:none}
+#walkaround.inside #car-cabin{border-color:var(--orange,#ff6943)}
+@media(max-width:720px){.car-actions .secondary{padding-inline:11px}}
+@media(max-width:380px){.car-actions{gap:5px}.car-actions .secondary{padding-inline:8px;font-size:1rem}}
 .route-cell{padding:0;border:0;flex-direction:row;align-items:center;gap:14px}
 .route-cell>div{display:flex;flex-direction:column;gap:4px}
 #menu-map{width:clamp(65px,6.7vw,108px);height:48px}
@@ -308,3 +313,39 @@ noscript{position:fixed;inset:50% 10% auto;background:#121b20;padding:20px;z-ind
 @media(max-width:800px),(max-height:560px){#lesson-unit{top:28%;bottom:auto;width:min(80%,380px);font-size:.88rem}#cup-unit{top:157px}#water-cup{width:55px}}
 @media(max-width:520px){#lesson-unit{top:29%}#cup-unit{top:150px}}
 @media(max-height:440px) and (orientation:landscape){#lesson-unit{top:56px;width:34%;font-size:.77rem;gap:3px}#cup-unit{top:126px;padding-block:0}#water-cup{width:43px}#cup-unit strong{font-size:1rem}}
+
+/* Give the bodywork clear space in the garage. Short screens keep all six
+   chassis codes in a single row and expose the full names on selection. */
+.garage-picker button span{font:inherit}
+.garage-picker button{gap:.18em;white-space:nowrap}
+@media(max-width:1120px){.garage-picker button{padding-inline:8px}}
+@media(min-width:621px) and (max-width:950px), (max-width:399px), (max-height:550px){
+  .garage-picker button span{display:none}
+  .garage-picker button{min-width:44px;padding-inline:7px}
+}
+@media(max-width:680px){
+  #walkaround{gap:7px;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+  .car-caption{width:100%}
+  .garage-picker{width:100%;margin-bottom:8px}
+  .garage-picker button{padding-inline:2px}
+  .car-actions{width:100%;justify-content:flex-end;gap:6px}
+  .car-actions .secondary{padding-inline:10px}
+  .car-actions #orbit-right{margin-right:auto}
+}
+@media(max-height:550px) and (orientation:landscape){
+  #walkaround{align-items:center;flex-direction:row;padding:16px max(12px,env(safe-area-inset-right)) max(9px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));gap:5px}
+  #walkaround .car-caption{width:auto;min-width:0;flex:0 1 360px}
+  #walkaround .car-caption p,#walkaround .car-caption h2{display:none}
+  #walkaround .garage-picker{display:flex;flex-wrap:nowrap;margin:0;gap:1px;min-width:0}
+  #walkaround .garage-picker button{flex:1;min-width:44px;padding-inline:4px;font-size:.94rem}
+  #walkaround .car-actions{width:auto;margin:0;flex:none}
+  #walkaround .car-actions .secondary{padding-inline:10px}
+  #walkaround.inside{justify-content:flex-end}
+}
+@media(max-height:550px) and (max-width:559px) and (orientation:landscape){
+  #walkaround:not(.inside) .car-actions .square{display:none}
+}
+@media(max-height:550px) and (max-width:465px) and (orientation:landscape){
+  #walkaround .garage-picker{display:grid;grid-template-columns:repeat(3,1fr)}
+  #walkaround:not(.inside) .car-actions{flex-direction:column;gap:3px}
+}

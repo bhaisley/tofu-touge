@@ -1,0 +1,343 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c1013"><title>Tofu Touge · Garage comparison</title>
+<meta name="description" content="Compare all six cars in Tofu Touge, inspect their dashboards and watch each car drift a hairpin.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='9' fill='%23f26743'/%3E%3Cpath d='m8 47 21-32 10 16 5-7 13 23H45L34 31l-4 6-2-4-9 14z' fill='%2310191d'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Display;src:url('../../dist/assets/fonts/BarlowCondensed-BlackItalic.woff2') format('woff2');font-display:swap}
+@font-face{font-family:Panel;src:url('../../dist/assets/fonts/BarlowCondensed-Bold.woff2') format('woff2');font-display:swap}
+@font-face{font-family:Body;src:url('../../dist/assets/fonts/Barlow-SemiBold.woff2') format('woff2');font-display:swap}
+:root{--red:#ff623e;--base:#0b0f11;--foam:#fff9ee;--light:#c1cace;--muted:#98a5ab;--line:#32393d;--plate:#151b1f;--mono:ui-monospace,'SFMono-Regular',Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--base);color:var(--foam);font:16px Body,system-ui,sans-serif;color-scheme:dark}
+button,a{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+a{text-decoration:none}
+button{appearance:none;border:none;background:none;padding:0;text-align:inherit}
+:focus-visible{outline:2px solid #ffc570;outline-offset:3px}
+button:hover,a:hover{color:#fff}
+svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;width:20px;height:20px;vertical-align:middle}
+.page{max-width:1810px;margin:auto;padding:0 clamp(16px,3.7vw,72px) 24px}
+.top,.brand,nav,.modes,.under,.arrows,footer,.bar,.stats,.id, .lens-head{display:flex;align-items:center}
+.top,footer,.under,.lens-head{justify-content:space-between}
+.top{height:76px;border-bottom:1px solid var(--line)}
+.brand{gap:14px;font:27px/1 Display,sans-serif;letter-spacing:.045em}
+.brand svg{width:43px;height:36px;fill:var(--red);stroke:none}
+.brand i{font:12px var(--mono);letter-spacing:.11em;margin-left:7px;border-left:1px solid #647075;padding:4px 0 4px 20px;color:var(--light)}
+.play{background:var(--red);color:#110e0c;padding:0 18px;min-height:41px;display:flex;align-items:center;gap:18px;letter-spacing:.06em;font:18px Panel,sans-serif;text-transform:uppercase}
+.play:hover{background:var(--foam);color:#090b0d}
+.play svg{stroke-width:2}
+nav{gap:clamp(6px,.72vw,15px);padding:20px 0}
+nav button{height:59px;flex:1;display:flex;align-items:center;gap:11px;padding:5px 14px;min-width:0;background:#121719;border:1px solid var(--line);position:relative;transition:background .12s}
+nav button[aria-pressed=true]{background:#242b2e;border-color:#7c8689}
+nav button[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;left:-1px;height:3px;width:calc(100% + 2px);background:var(--red)}
+nav button:hover{background:#21282b}
+nav .number,.micro,.cap,.tags,.modes button,footer,.label{font:700 11px var(--mono);text-transform:uppercase;letter-spacing:.116em;color:var(--light)}
+nav .number{font-size:10px;color:var(--muted)}
+nav button[aria-pressed=true] .number{color:var(--red)}
+nav button span:not(.number){font:22px/1 Panel,sans-serif;letter-spacing:.03em}
+nav small{color:var(--muted);font:15px/1 Body,sans-serif;margin-left:auto}
+.main{display:grid;grid-template-columns:minmax(0,1fr) clamp(267px,23vw,350px);gap:clamp(22px,2.1vw,48px)}
+.canvas{position:relative;isolation:isolate;aspect-ratio:5/3;overflow:hidden;background:#171c1f;touch-action:pan-y;user-select:none;-webkit-user-select:none;--pos:41%;cursor:ew-resize}
+.canvas img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;display:block}
+#left{clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+#bar{position:absolute;top:0;bottom:0;left:var(--pos);background:#fff9ea;transform:translateX(-1px);width:2px;pointer-events:none;filter:drop-shadow(0 0 7px #0006)}
+#handle{background:#fff9ee;color:#15191a;position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);width:42px;height:42px;display:grid;place-items:center;border-radius:100%}
+#handle svg{width:27px;stroke-width:2.25}
+.tags{position:absolute;top:15px;pointer-events:none;display:flex;justify-content:space-between;left:16px;right:16px;font-size:10px;color:var(--foam)}
+.tags span,.zoom{background:#0b0f12de;backdrop-filter:blur(8px);padding:8px 11px}
+.tags span:last-child{border-left:3px solid var(--red)}
+.zoom{position:absolute;bottom:13px;right:13px;width:43px;height:43px;display:grid;place-items:center}
+.zoom:hover{background:#0c1114}
+#slide{position:absolute;inset:0}#slide:focus-visible{outline-offset:-3px}
+.under{padding-top:14px;gap:15px;min-height:56px}
+.modes{background:#151b1f;padding:3px;gap:2px;border:1px solid var(--line)}
+.modes button{padding:0 13px;height:33px;font-size:11px}
+.modes button[aria-pressed=true]{background:#344044;color:var(--foam)}
+#guide{color:var(--muted);font-size:14px;text-align:right}
+aside{display:flex;flex-direction:column}
+.id{color:var(--red);gap:10px;padding:3px 0 9px;font-size:12px}
+.id:before{content:'';display:inline-block;background:var(--red);width:23px;height:3px}
+h1{margin:0 0 7px;text-transform:uppercase;font:clamp(38px,3.35vw,62px)/.98 Display,sans-serif;letter-spacing:.01em}
+.trim{color:#c4cdd1}
+.stats{border:solid var(--line);border-width:1px 0;align-items:flex-start;gap:24px;margin:18px 0;padding:12px 0}
+.stats div{display:grid;gap:5px}
+.stats .label,.lens-head .cap{color:var(--muted)}
+.stats span:not(.label){font:22px Panel,sans-serif;line-height:1.1}
+#copy{margin:0 0 16px;color:#dae1e1;line-height:1.46;font-size:16px;text-wrap:pretty}
+.lens{margin-top:auto}
+.lens-head{margin:2px 0 10px}
+.lenses{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.lenses button{font:17px/1 Panel,sans-serif;letter-spacing:.02em;display:flex;align-items:center;gap:11px;height:43px;background:#171d21;border:1px solid #232b30;padding:0 10px;color:#cdd6d8}
+.lenses button span{font:10px var(--mono);color:#879398}
+.lenses button[aria-pressed=true]{background:#eee9df;color:#111a1f}
+.lenses button[aria-pressed=true] span{color:#9c4027}
+.lenses button:hover:not([aria-pressed=true]){background:#292f32}
+.arrows{gap:5px}
+.arrows button{display:grid;place-items:center;width:35px;height:31px;border:1px solid var(--line)}
+.arrows button:hover{border-color:#89979e}
+footer{border-top:1px solid var(--line);padding:16px 0 0;margin-top:20px;color:#91a1a8;font-weight:500;font-size:10px;line-height:1.6}
+footer span+span{margin-left:14px}
+body.focus{overflow:hidden}
+.focus .main{position:fixed;inset:0;background:#07090a;z-index:8;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:0;padding:12px}
+.focus .canvas{width:min(97vw,calc((100dvh - 99px) * 1.6667))}
+.focus .viewport{margin:auto}
+.focus .under{display:flex}
+.focus aside{display:none}
+#enlarge .restore,.focus #enlarge .out{display:none}
+.focus #enlarge .restore{display:block}
+[hidden]{display:none!important}
+@media(max-width:1240px){nav button{padding:7px 11px}nav small{display:none}.main{gap:20px}#guide{max-width:44%}.stats{gap:18px;margin:14px 0}.lenses button{height:39px}}
+@media(min-width:996px) and (max-height:835px){
+  .top{height:60px}nav{padding:13px 0}nav button{height:48px}
+  .page{max-width:calc(510px + 122vh)}
+  #copy{font-size:15px;line-height:1.34}.lenses button{height:37px}
+  .stats{padding:10px 0;margin:12px 0}
+  footer{padding-top:11px;margin-top:12px}
+}
+@media(max-width:995px){
+  .page{max-width:920px}
+  .main{display:flex;flex-direction:column;gap:17px}
+  aside{display:grid;grid-template-columns:1fr 1.15fr;column-gap:26px}
+  .lens{grid-column:2;grid-row:1/3;margin-top:0}
+  nav{padding:15px 0}.under{padding-top:9px}.top{height:65px}
+  nav button{gap:7px;height:49px}
+  footer span:last-child{display:none}
+}
+@media(max-width:680px){
+  .brand{font-size:23px;gap:9px}.brand i{display:none}.brand svg{width:36px}
+  nav{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;padding:11px 0}
+  nav button{height:43px;gap:9px}.number{font-size:9px}
+  nav button span:not(.number){font-size:19px}
+  .viewport{margin-inline:-16px}.under{padding:8px 16px 0}
+  .canvas{width:100%}
+  .tags{left:7px;right:7px;top:7px;font-size:8px}.tags span{padding:6px 8px}
+  #handle{width:34px;height:34px}.zoom{right:6px;bottom:6px;width:40px;height:40px}
+  .under{min-height:50px}#guide{display:none}
+  .modes{flex:1}.modes button{text-align:center;flex:1;font-size:10px;height:36px}
+  aside{display:flex;flex-direction:column}.details{display:grid;grid-template-columns:1fr auto;gap:2px;}
+  .id{grid-column:1/3;padding:2px 0 4px;font-size:10px}h1{grid-column:1/3;font-size:36px;margin:0 0 4px}
+  .trim{grid-column:1/3;font-size:14px}.stats{grid-column:1/3;gap:28px;margin:10px 0}
+  .stats div{gap:4px}.stats span:not(.label){font-size:18px}.label{font-size:10px}
+  #copy{grid-column:1/3;font-size:15px;margin-bottom:11px}.arrows button{width:40px;height:37px}
+  .lenses button{height:44px}footer{margin-top:18px;font-size:9px}
+  .focus .under{padding-inline:0}
+}
+@media(max-width:356px){.brand{font-size:20px}.play{gap:8px;font-size:15px;padding:0 12px}nav button{padding-inline:7px;gap:6px}.modes button{padding:0 4px}}
+@media(max-width:680px){
+  .lens{order:-1;padding-bottom:18px}
+  .lens-head{margin-bottom:6px}
+  .lenses{display:flex;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;scroll-snap-type:x proximity}
+  .lenses button{flex:none;scroll-snap-align:start;gap:8px}
+  .lens-head .cap{font-size:10px}.arrows button{width:48px;height:39px}
+  .modes button{height:40px}
+}
+@media(min-width:681px) and (max-width:995px) and (max-height:560px){
+  .page{padding:0 14px 14px}.main{display:grid;grid-template-columns:minmax(0,1fr) 239px;align-items:start;gap:14px}
+  .top{height:49px}.brand{font-size:22px}.play{min-height:34px}
+  nav{padding:9px 0}nav button{height:41px}
+  .viewport{position:sticky;top:8px}.lens{order:-1;margin-bottom:15px}
+  .lens-head{margin:0 0 6px}.lenses{gap:3px}.lenses button{height:37px;font-size:16px;padding:0 7px;gap:8px}
+  aside{display:flex;flex-direction:column}h1{font-size:32px}.stats{gap:14px}.stats span:not(.label){font-size:17px}
+  #guide{display:none}.modes{flex:1}.modes button{text-align:center;flex:1}.focus .viewport{position:static}
+}
+.tour{display:inline-flex;align-items:center;gap:10px;padding:0 16px;min-height:41px;background:#171d21;border:1px solid #50595d;font:18px Panel,sans-serif;letter-spacing:.06em;text-transform:uppercase;margin:0 9px 0 auto}
+.tour:hover{background:#273238;border-color:#809299}
+.tour svg{fill:var(--foam);width:15px;stroke:none}
+dialog{padding:0;width:min(1400px,96vw,calc((100dvh - 94px)*1.77778));background:#0c1013;color:var(--foam);border:1px solid #47535a;max-width:100vw;max-height:99dvh}
+dialog::backdrop{background:#020607e8}
+dialog .labelbar{padding:8px 12px 8px 17px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+dialog .labelbar span{font:21px Panel,sans-serif;letter-spacing:.5px}
+dialog .labelbar small{font:11px var(--mono);letter-spacing:1px;color:#c1cace}
+dialog button{display:grid;place-items:center;width:40px;height:40px;background:#1e262b}
+dialog video{display:block;width:100%;aspect-ratio:16/9;background:black}
+dialog button:hover{background:#333f44}
+dialog .labelbar span{margin-right:auto}
+@media(max-width:720px){.brand i,.tour span,dialog small{display:none}.tour{width:42px;justify-content:center;padding:0 0 0 2px}.tour svg{width:18px}.play{padding-inline:13px;gap:9px;font-size:16px}}
+@media(max-width:380px){.brand{font-size:18px}.brand svg{width:29px}.tour{width:36px;margin-right:5px}.play{font-size:14px;padding-inline:10px}.play svg{display:none}}
+#status{display:none;position:absolute;inset:0;place-items:center;color:var(--light);font:16px Panel,sans-serif;pointer-events:none}
+.canvas[aria-busy=true] #status{display:grid}
+.canvas[aria-busy=true] img,.canvas[aria-busy=true] #bar{visibility:hidden}
+@media(max-width:400px){.brand{font-size:18px;gap:6px}.brand svg{width:28px}.play{padding:0 10px;font-size:14px}.play svg{display:none}}
+</style></head>
+<body>
+<div class="page">
+<header class="top"><div class="brand"><svg viewBox="0 0 50 40" aria-hidden="true"><path fill-rule="evenodd" d="M7 1H50L43 39H0ZM7 30L23 10L27.5 18L31 14L40 30H21L26 25L23 20L15 30Z"/></svg>TOFU TOUGE <i>Garage comparison</i></div>
+<button type="button" class="tour" id="tour" title="Play the video from this car" aria-label="Watch the garage tour from this car"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 1L19 10 3 19Z"/></svg><span>Watch tour</span></button>
+<a class="play" href="../../dist/?car=ae86">Drive AE86 <svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></header>
+<nav id="cars" aria-label="Cars"></nav>
+<main class="main">
+<div class="viewport">
+<div class="canvas" id="canvas">
+<div id="status" role="status"></div>
+<img id="right" alt="Updated model" draggable="false"><img id="left" alt="Previous model" draggable="false">
+<div class="tags"><span id="labelA">Before</span><span id="labelB">After</span></div>
+<div id="slide" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="41" aria-label="Before and after comparison"></div><div id="bar"><div id="handle"><svg viewBox="0 0 30 20"><path d="m10 5-5 5 5 5m10-10 5 5-5 5"/></svg></div></div>
+<button id="enlarge" class="zoom" aria-label="Enlarge comparison" title="Enlarge (F)"><svg viewBox="0 0 24 24"><path class="out" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path class="restore" d="M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5"/></svg></button>
+</div>
+<div class="under">
+<div class="modes" role="group" aria-label="Comparison mode"><button id="before">Before</button><button id="split">Compare</button><button id="after">After</button></div>
+<div id="guide">Drag the divider or use the arrow keys.</div>
+</div></div>
+<aside>
+<div class="details" aria-live="polite">
+<div class="id micro" id="model"></div><h1 id="title"></h1><div class="trim" id="trim"></div>
+<div class="stats"><div><span class="label">Wheelbase</span><span id="wb"></span></div><div><span class="label">Drive</span><span id="drive"></span></div><div><span class="label">Engine</span><span id="power"></span></div></div>
+<p id="copy"></p></div>
+<div class="lens"><div class="lens-head"><span class="cap">Camera angles</span>
+<div class="arrows"><button id="prev" aria-label="Previous angle"><svg viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></svg></button><button id="next" aria-label="Next angle"><svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button></div></div>
+<div class="lenses" id="views" role="group" aria-label="Camera angles"></div></div>
+</aside>
+</main>
+<footer><span>v0.8.0 &nbsp; / &nbsp; Haruna Pass &nbsp; / &nbsp; Three.js</span><span>1–6 &nbsp; Car &nbsp; · &nbsp; [ ] &nbsp; Angle &nbsp; · &nbsp; F &nbsp; Enlarge</span></footer>
+</div>
+<dialog id="theater" aria-label="Garage tour">
+ <div class="labelbar"><span id="chapter">Garage tour</span><small>1080P &nbsp;·&nbsp; 60 FPS &nbsp;·&nbsp; 00:54</small><button type="button" id="exit" aria-label="Close video"><svg viewBox="0 0 24 24"><path d="M5 5L19 19 M5 19L19 5"/></svg></button></div>
+ <video id="film" controls playsinline preload="none" aria-label="Six cars on Haruna and Mikuni with engine and tire audio"></video>
+</dialog>
+<script>
+'use strict';
+const models=[
+ {id:'ae86',badge:'AE86',name:'Sprinter Trueno',short:'Trueno',make:'Toyota',edition:'GT Apex · Three-door',wb:'2,400 mm',drive:'RWD',engine:'4A-GEU',
+  body:'The panda body and tinted hatch carry over. Look through the side glass for the new burgundy seats, belt guides, steering column and helmet.',
+  inside:'The burgundy door cards meet a two-tone dashboard. An analog twin-cam cluster, cassette deck, adjustable vents and a three-spoke Toyota wheel fill the old empty cabin.'},
+ {id:'fd3s',badge:'FD3S',name:'RX-7 Type R',short:'RX-7',make:'Mazda',edition:'Early Efini · Twin turbo',wb:'2,425 mm',drive:'RWD',engine:'13B-REW',
+  body:'Follow the rounded nose over the front wheel and into the door. The slimmer smoked tail panel now sits below a two-tier wing, and the wheels have five recessed holes and seven outer vents.',
+  inside:'The center stack curves toward the driver. A rotary tachometer sits directly behind the wheel, with the speedometer offset to the right.'},
+ {id:'fc3s',badge:'FC3S',name:'Savanna RX-7',short:'Savanna',make:'Mazda',edition:'Series 5 · Infinity III',wb:'2,430 mm',drive:'RWD',engine:'13B-T',
+  body:'The upright cabin and shoulder line give this RX-7 its square profile. A spoiler on four supports, full-width lamp panel, single left exhaust and graphite eight-spokes finish the rear.',
+  inside:'Square climate switches and the graphic equalizer frame the gear lever. The leather wheel has three drilled spokes and the cluster puts the rotary tachometer in the middle.'},
+ {id:'gc8',badge:'GC8',name:'Impreza WRX STi',short:'Impreza',make:'Subaru',edition:'Type R · Version V',wb:'2,520 mm',drive:'AWD',engine:'EJ20',
+  body:'The long doors lead into thicker rear pillars. Look for the raised wing, stepped tail lamps, hood scoop, rectangular fog covers and gold five-spokes.',
+  inside:'A white-faced gauge pack sits above a black MOMO wheel. Red seat bolsters, blue-gray door panels and the narrow center console follow the two-door Type R.'},
+ {id:'bnr32',badge:'BNR32',name:'Skyline GT-R',short:'GT-R',make:'Nissan',edition:'V-spec II · Twin turbo',wb:'2,615 mm',drive:'AWD',engine:'RB26DETT',
+  body:'A longer roof and sharper shoulder line meet the squared-off rear quarters. The hood lip, bumper ducts, lamp rings, trunk lettering and raised wing have all changed.',
+  inside:'The driver sits behind twin large analog dials and a padded GT-R wheel. The center stack angles in toward the driver and houses the three auxiliary gauges.'},
+ {id:'neo86',badge:'NEO86',name:'GR86',short:'GR86',make:'Toyota',edition:'NEO86 · Widebody conversion',wb:'2,575 mm',drive:'RWD',engine:'Turbo flat-4',
+  body:'The existing wide arches, hooked rear lights and flat spoiler stay in place. The changes are mainly inside, behind the glass and below the dash.',
+  inside:'A digital speed readout and rev band sit behind the multifunction wheel. Look around the center stack for the navigation screen, temperature dials, shifter and red stitching.'}
+];
+const views=[['passenger','Interior'],['pilot','Cockpit'],['inspectFront','Front'],['rear','Rear'],['compareSide','Profile'],['detailWheel','Wheel'],['noseDetail','Nose'],['detail','Tail'],['windscreen','Windshield'],['chase0','Chase']];
+const $=id=>document.getElementById(id),pan=$('canvas'),slider=$('slide');
+const digits=n=>('0'+(n+1)).slice(-2);
+let request=0,index=0,angle=0,progress=37,saved=37;
+const carButtons=models.map((m,i)=>{
+ const button=document.createElement('button');
+ button.innerHTML='<span class="number">'+digits(i)+'</span><span>'+m.badge+'</span><small>'+m.short+'</small>';
+ button.setAttribute('aria-label',m.make+' '+m.name+' '+m.badge);
+ button.onclick=()=>show(i,angle);$('cars').append(button);return button;
+});
+const viewButtons=views.map((v,i)=>{
+ const button=document.createElement('button');
+ button.innerHTML='<span>'+digits(i)+'</span>'+v[1];button.onclick=()=>show(index,i);
+ $('views').append(button);return button;
+});
+function position(value){
+ progress=Math.min(100,Math.max(0,Math.round(value)));
+ if(progress>4&&progress<96)saved=progress;
+ pan.style.setProperty('--pos',progress+'%');
+ $('bar').hidden=progress===100||progress===0;
+ $('labelA').hidden=progress<18;$('labelB').hidden=progress>82;
+ $('before').setAttribute('aria-pressed',progress===100);
+ $('after').setAttribute('aria-pressed',progress===0);
+ $('split').setAttribute('aria-pressed',progress!==0&&progress!==100);
+ slider.setAttribute('aria-valuenow',progress);
+ slider.setAttribute('aria-valuetext',progress+'% '+$('labelA').textContent+', '+(100-progress)+'% '+$('labelB').textContent);
+}
+function show(id,n){
+ index=(models.length+id)%models.length;angle=(views.length+n)%views.length;
+ const m=models[index],view=views[angle],pilot=view[0]==='pilot',key=m.id+'-'+view[0];
+ const left=pilot?'Day':'Before',right=pilot?'Night':'After';
+ $('model').textContent=m.make+' / '+m.badge;
+ $('title').textContent=m.name;
+ $('trim').textContent=m.edition;
+ $('wb').textContent=m.wb;$('drive').textContent=m.drive;$('power').textContent=m.engine;
+ $('copy').textContent=pilot?'See Haruna from the driver’s seat by day and at night. Press C three times from Chase to try it. The steering wheel, gloves, tachometer and speedometer respond as you drive.':angle===0||angle===8?m.inside:m.body;
+ const play=document.querySelector('.play');
+ play.href='../../dist/?car='+m.id;
+ play.firstChild.nodeValue='Drive '+m.badge+' ';
+ const shots=[left,right].map(side=>'views/'+key+'-'+side.toLowerCase()+'.webp');
+ const serial=++request;
+ pan.setAttribute('aria-busy','true');
+ $('status').textContent='Loading views…';
+ $('left').src=shots[0];$('right').src=shots[1];
+ Promise.all([$('left').decode(),$('right').decode()]).then(()=>{
+   if(request===serial)pan.setAttribute('aria-busy','false');
+ }).catch(()=>{
+   if(request===serial)$('status').textContent='Could not load this view. Select it again to retry.';
+ });
+ $('left').alt=m.name+' '+view[1]+' · '+left;$('right').alt=m.name+' '+view[1]+' · '+right;
+ $('before').textContent=$('labelA').textContent=left;
+ $('after').textContent=$('labelB').textContent=right;
+ slider.setAttribute('aria-label',m.name+' '+view[1]+' · '+left+' and '+right+' divider');
+ carButtons.forEach((el,i)=>el.setAttribute('aria-pressed',index===i));
+ viewButtons.forEach((el,i)=>el.setAttribute('aria-pressed',angle===i));
+ const tray=$('views'),btn=viewButtons[angle];
+ if(tray.scrollWidth>tray.clientWidth){
+  const x=btn.getBoundingClientRect().left-tray.getBoundingClientRect().left;
+  if(x<0||x+btn.offsetWidth>tray.clientWidth)tray.scrollLeft+=x-(tray.clientWidth-btn.offsetWidth)/2;
+ }
+ document.title=m.badge+' · '+view[1]+' · Tofu Touge';
+ position(progress);
+ if(location.protocol==='https:'||location.protocol==='http:'){
+   history.replaceState(null,'','#'+m.id+'/'+view[0]);
+ }
+}
+const pointer=e=>{const r=pan.getBoundingClientRect();position(100*(e.clientX-r.left)/r.width)};
+pan.onpointerdown=e=>{
+ if(!e.isPrimary||e.target.closest('button')||e.button!==0)return;
+ pan.setPointerCapture(e.pointerId);pointer(e);
+};
+pan.onpointermove=e=>{if(pan.hasPointerCapture(e.pointerId))pointer(e)};
+$('prev').onclick=()=>show(index,angle-1);$('next').onclick=()=>show(index,angle+1);
+$('before').onclick=()=>position(100);$('after').onclick=()=>position(0);$('split').onclick=()=>position(progress>0&&progress<100?50:saved);
+function expand(){
+ const big=document.body.classList.toggle('focus');
+ $('enlarge').setAttribute('aria-label',big?'Restore comparison':'Enlarge comparison');
+ $('enlarge').title=big?'Restore (Esc)':'Enlarge (F)';
+ for(const el of document.querySelectorAll('header,aside,nav,footer'))el.inert=big;
+ $('enlarge').focus({preventScroll:true});
+}
+$('enlarge').onclick=expand;
+const film=$('film'),theater=$('theater');
+const updateTitle=t=>{
+ const which=Math.max(0,Math.min(5,Math.floor(t/9)));
+ $('chapter').textContent='Garage tour  /  '+models[which].badge+' · '+models[which].short;
+};
+$('tour').onclick=()=>{
+ theater.showModal();
+ const at=index*9;
+ updateTitle(at);
+ if(!film.hasAttribute('src'))film.src='../media/garage-tour.mp4';
+ film.currentTime=at;
+ film.play().catch(()=>{ /* Native controls remain available. */ });
+};
+film.ontimeupdate=()=>updateTitle(film.currentTime);
+film.onerror=()=>$('chapter').textContent='Video unavailable. Download the tour from the GitHub release.';
+$('exit').onclick=()=>theater.close();
+theater.addEventListener('close',()=>film.pause());
+theater.addEventListener('click',event=>{
+ if(event.target===theater){
+   const b=theater.getBoundingClientRect();
+   if(event.clientX<b.left||event.clientX>b.right||event.clientY<b.top||event.clientY>b.bottom)theater.close();
+ }
+});
+addEventListener('keydown',e=>{
+ if(theater.open||e.ctrlKey||e.altKey||e.metaKey)return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight')position(progress+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?1:5));
+ else if(e.key==='Home')position(0);
+ else if(e.key==='End')position(100);
+ else if(e.key==='ArrowUp'||e.key==='ArrowDown')show(index+(e.key==='ArrowDown'?1:-1),angle);
+ else if(e.key==='['||e.key===']')show(index,angle+(e.key==='['?-1:1));
+ else if(e.key==='f'||e.key==='F'||(e.key==='Escape'&&document.body.classList.contains('focus')))expand();
+ else if(/^[1-6]$/.test(e.key))show(Number(e.key)-1,angle);
+ else return;
+ e.preventDefault();
+});
+function openSelection(){
+ const [car,view]=location.hash.slice(1).split('/');
+ show(Math.max(0,models.findIndex(m=>m.id===car)),Math.max(0,views.findIndex(v=>v[0]===view)));
+}
+addEventListener('hashchange',openSelection);
+openSelection();
+</script>
+</body></html>

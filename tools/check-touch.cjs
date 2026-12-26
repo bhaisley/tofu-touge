@@ -54,6 +54,12 @@ async function main() {
         return {id:el.dataset.vehicle,x,y,width,height,hit:el===document.elementFromPoint(x+width/2,y+height/2)};
       }));
       assert.equal(targets.length,6);
+      for(const selector of ['#car-cabin','#car-back']){
+        const control=await page.locator(selector).boundingBox();
+        assert(control&&control.width>=44&&control.height>=44&&control.x+control.width<=width+.1,
+          selector+' touch target at '+width+'×'+height);
+        assert(!targets.some(t=>overlap(t,control)),selector+' overlaps a car at '+width+'×'+height);
+      }
       for(const [i,t] of targets.entries()){
         assert(t.hit&&t.width>=44&&t.height>=44&&t.x>=0&&t.y>=0&&t.x+t.width<=width+.1&&t.y+t.height<=height,
           t.id+' garage button at '+width+'×'+height);

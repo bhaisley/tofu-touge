@@ -11,10 +11,14 @@
     c.font = 'bold 58px sans-serif'; c.textAlign = 'center';
     c.fillStyle = '#fff9e9'; c.fillText(word, 128, 91);
     const map = new T.CanvasTexture(canvas); map.colorSpace = T.SRGBColorSpace;
-    const board = new T.Mesh(new T.BoxGeometry(1.6, .8, .05), new T.MeshBasicMaterial({map}));
+    const board = new T.Mesh(new T.BoxGeometry(1.6, .8, .05), new T.MeshStandardMaterial({map,
+      roughness:.46,metalness:.024,emissiveMap:map,emissive:0xffffff,emissiveIntensity:.155}));
     board.position.y = 1.48; group.add(board);
     const post = new T.Mesh(new T.CylinderGeometry(.035, .045, 1.21, 6), new T.MeshStandardMaterial({color: 0x7c8479}));
     post.position.y = .60; group.add(post);
+    TougeFinish.surface(board.material,'lacquer',.034,.42,3.2);
+    TougeFinish.surface(post.material,'cast',.135,.68,4.6);
+    board.castShadow=board.receiveShadow=post.castShadow=post.receiveShadow=true;
     const p = course.sample(station);
     group.position.copy(course.at(station, course.half + .52));
     group.rotation.y = -p.heading;
@@ -103,6 +107,9 @@
     holder.position.y=.009;group.add(holder);
     const water=new T.Mesh(new T.CircleGeometry(.031,32).rotateX(-Math.PI/2),
       new T.MeshStandardMaterial({color:0x86b3b0,roughness:.13,metalness:.23}));
+    TougeFinish.surface(paper,'weave',.095,.30,14.);
+    TougeFinish.surface(holder.material,'compound',.15,.5,17.);
+    TougeFinish.surface(water.material,'lacquer',.015,.34,3.8);
     group.add(water);
     return {group,water};
   }
@@ -113,7 +120,10 @@
       if (this.ghost) this.ghost.visible=false;
       this.ghost=null;
       if(mode==='cup'){
-        this.cup ||= dashboardCup();
+        if(!this.cup){
+          this.cup=dashboardCup();
+          this.world.film.registerBody(this.cup.group);
+        }
         this.world.car.body.add(this.cup.group);
         this.cup.group.position.fromArray(this.world.car.mounts?.cup || [.058,vehicle==='ae86'?.839:.757,vehicle==='ae86'?-.61:-.5]);
       }
@@ -128,6 +138,7 @@
       if (useGhost) {
         if (!this.ghosts[vehicle]) {
           const mesh=ghostCar(vehicle);
+          this.world.film.preserveMotion(mesh.material);
           this.ghosts[vehicle]=mesh;this.world.scene.add(mesh);this.world.wetRoad.exclude(mesh);
         }
         this.ghost=this.ghosts[vehicle];

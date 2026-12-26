@@ -27,7 +27,9 @@
     float mikuniCoverage(float mask) {
       // The bake stores the continuous angular distance to the crest on
       // either side of 192/255. Antialias that contour at screen resolution.
-      float edge=192./255.,pixel=max(.5*fwidth(mask),.5/255.);
+      // The signed field saturates at 128 and 255. Keep fully covered
+      // and fully open texels exact even at a grazing angle.
+      float edge=192./255.,pixel=clamp(.5*fwidth(mask),.5/255.,63./255.);
       return smoothstep(edge-pixel,edge+pixel,mask);
     }
     float mikuniHaze(float distanceM) {
@@ -36,17 +38,28 @@
     // The two halves hold afternoon and predawn radiance from a survey eye
     // mirrored under Yamanaka. Read shoreline coverage on the undisturbed ray.
     vec2 lakeUV(float azimuth,float elevation) {
-      return vec2(.75*clamp((azimuth-256.)/80.,.001,.999),
-        .5*(1.-night+clamp(elevation/12.,.004,.996)));
+      return vec2(.75*clamp((azimuth-256.)/80.,.01,.99),
+        .5*(1.-night+clamp(elevation/12.,.05,.95)));
     }
-    vec3 lakeWind(vec2 tileCoords) {
-      vec2 tile=fract(tileCoords),scale=vec2(.125,.5);
-      vec2 uv=vec2(.8125,.25)+tile*scale;
+    // Footprints are in units of the 512-pixel atlas height. A wrapped
+    // wave tile or a broken reflection has discontinuous UV derivatives.
+    // Use the water-plane footprint to filter each sample.
+    vec3 lakeTap(vec2 uv,float radius) {
       #if __VERSION__ >= 300
-        return textureGrad(lakeMap,uv,dFdx(tileCoords)*scale,dFdy(tileCoords)*scale).rgb;
+        return textureGrad(lakeMap,uv,vec2(.25*radius,0.),vec2(0.,radius)).rgb;
       #else
-        vec2 jump=fwidth(tile);
-        return texture2D(lakeMap,uv,max(jump.x,jump.y)>.5?-8.:0.).rgb;
+        return texture2D(lakeMap,uv).rgb;
+      #endif
+    }
+    vec3 lakeWind(vec2 tileCoords,float footprint) {
+      vec2 uv=vec2(.8125,.25)+fract(tileCoords)*vec2(.125,.5);
+      #if __VERSION__ >= 300
+        return lakeTap(uv,min(.12,.5*footprint));
+      #else
+        // WebGL 1 EXT_sRGB textures have no mip chain. Suppress unresolved
+        // slopes before the slower gust envelope to prevent glitter.
+        vec3 weight=1.-smoothstep(vec3(.008,.008,.04),vec3(.070,.070,.22),vec3(footprint));
+        return .5+weight*(texture2D(lakeMap,uv).rgb-.5);
       #endif
     }
     vec3 lakeSurface(vec3 land,vec2 bearing,float azimuth,float angle) {
@@ -71,14 +84,18 @@
       vec2 across=vec2(-wind.y,wind.x);
       vec2 st=vec2(dot(pos,wind),dot(pos,across));
       float t=lakeTime;
-      vec3 groups=lakeWind((st-vec2(1.7,.18)*t)/780.);
+      // One vertical pixel covers more water at the far bank. Use part of
+      // that span to preserve lateral structure in the wind streaks.
+      float pixel=max(abs(dx.y),abs(dy.y));
+      float span=.56*radians(24.)*range*pixel/down;
+      vec3 groups=lakeWind((st-vec2(1.7,.18)*t)/780.,span/780.);
       float open=smoothstep(.62,.975,mask);
       float gust=mix(.19,1.,open)*(.22+.78*groups.b)*(1.-.30*night);
-      vec2 swell=lakeWind((st+7.*(groups.rg-.5)-vec2(1.5,.11)*t)/174.).rg-.5;
+      vec2 swell=lakeWind((st+7.*(groups.rg-.5)-vec2(1.5,.11)*t)/174.,span/174.).rg-.5;
       mat2 turn=mat2(.902,.432,-.432,.902);
-      vec2 chop=lakeWind((turn*st-vec2(.82,-.09)*t)/58.+.37).rg-.5;
+      vec2 chop=lakeWind((turn*st-vec2(.82,-.09)*t)/58.+.37,span/58.).rg-.5;
       vec2 localSlope=.075*swell+.042*(chop*turn);
-      vec2 slope=(wind*localSlope.x+across*localSlope.y)*(.34+1.27*gust);
+      vec2 slope=(wind*localSlope.x+across*localSlope.y)*(.32+1.14*gust);
       vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
       vec3 incident=normalize(vec3(bearing.x,-down,bearing.y));
       vec3 reflected=reflect(incident,normal);
@@ -87,21 +104,17 @@
       vec2 uv=lakeUV(rayAz,rayEl);
       // Integrate unresolved short ripples around the reflected ray. Their
       // footprint is taller than it is wide at this grazing viewing angle.
-      float spread=.16+.84*gust;
+      float spread=.24+1.18*gust;
+      float radius=min(.03,max(pixel,spread*(.5/24.)));
       vec2 low=lakeUV(rayAz-.10*spread,rayEl-spread),high=lakeUV(rayAz+.10*spread,rayEl+spread);
-      #if __VERSION__ >= 300
-        vec3 reflection=.50*textureGrad(lakeMap,uv,dx,dy).rgb+
-                        .25*(textureGrad(lakeMap,low,dx,dy).rgb+textureGrad(lakeMap,high,dx,dy).rgb);
-      #else
-        vec3 reflection=.50*texture2D(lakeMap,uv).rgb+.25*(texture2D(lakeMap,low).rgb+texture2D(lakeMap,high).rgb);
-      #endif
+      vec3 reflection=.50*lakeTap(uv,radius)+.25*(lakeTap(low,radius)+lakeTap(high,radius));
       float cosine=clamp(dot(-incident,normal),0.,1.);
       float fresnel=.0204+.9796*pow(1.-cosine,5.);
       vec3 scatter=mix(vec3(.048,.095,.084),vec3(.026,.083,.112),open);
       scatter*=mix(vec3(1.),vec3(.56,.65,.79),night);
       // The lakebed and wet bank show through the sheltered shallow margin.
       scatter=mix(mix(land,scatter,.48),scatter,smoothstep(edge,.87,mask));
-      vec3 surface=mix(scatter,reflection,fresnel*mix(.73,.98-.30*gust,smoothstep(edge,.89,mask)));
+      vec3 surface=mix(scatter,reflection,fresnel*mix(.73,.95-.36*gust,smoothstep(edge,.89,mask)));
       return mix(land,surface,water);
     }
     vec3 horizonColor(vec3 d) {
@@ -118,9 +131,10 @@
       vec2 skyUV=vec2(.5*upper+1./1024.,.75+1./256.)+skyScale*vec2(fract(longitude),skyV-upper);
       vec3 air=mikuniSample(skyUV,vec2(longitude,skyV),skyScale).rgb;
 
-      // Even with the near cylinder displaced to its camera limit, the
-      // 14.8-degree surveyed crest cannot reach this part of the sky.
-      if(elevation>23.)return air;
+      // Keep all four lanes active through the texture and crest derivatives.
+      // An early return high in the sky makes the last quad pick a coarse
+      // mip containing neighbouring atlas strips, drawing a false skyline.
+
       // The near 6.5 km of surveyed terrain is a cutout on a 3.2 km
       // cylinder. Each viewing bearing hits it once at any camera position.
       // Revealing a slope exposes the independently baked far terrain.
@@ -130,22 +144,42 @@
       vec2 nearBearing=eye.xz+travel*bearing;
       float nearElevation=degrees(atan(eye.y+travel*d.y/horizontal));
       float nearV=nearElevation< -5.?(.20/16.)*(nearElevation+21.):.20+(.80/22.)*(nearElevation+5.);
-      vec2 nearLocal=vec2(atan(nearBearing.x,-nearBearing.y)/6.28318531,clamp(nearV,.002,.998));
+      // Keep the mip footprint inside each strip. The highest near crest
+      // is 14.8 degrees and the far crests lie between -1.5 and 8.8.
+      vec2 nearLocal=vec2(atan(nearBearing.x,-nearBearing.y)/6.28318531,clamp(nearV,.002,.95));
       vec2 nearScale=vec2(1.,5./16.);
       vec4 shore=mikuniSample(nearLocal*nearScale,nearLocal,nearScale);
-      vec3 land=shore.rgb;
-      // The lowest near crest is -0.92 degrees. Below -3 the near survey
-      // completely covers the far one, including its filtering footprint.
-      if(nearElevation>-3.){
-        // The far survey devotes 30% of its bearings to the 30° around Fuji.
-        float delta=fract(longitude-251./360.+.5)-.5,angle=abs(delta);
-        float farU=.5+sign(delta)*(min(angle,15./360.)*(.15/(15./360.))
-          +max(0.,angle-15./360.)*(.35/(.5-15./360.)));
-        vec2 farLocal=vec2(farU,clamp((elevation+3.)/14.,.002,.998));
-        vec2 farScale=vec2(1.,7./16.);
-        vec4 mountain=mikuniSample(vec2(0.,5./16.)+farLocal*farScale,farLocal,farScale);
-        land=mix(mix(air,mountain.rgb,mikuniCoverage(mountain.a)),shore.rgb,mikuniCoverage(shore.a));
+
+      // The far survey devotes 30% of its bearings to the 30° around Fuji.
+      float delta=fract(longitude-251./360.+.5)-.5,angle=abs(delta);
+      float farU=.5+sign(delta)*(min(angle,15./360.)*(.15/(15./360.))
+        +max(0.,angle-15./360.)*(.35/(.5-15./360.)));
+      vec2 farLocal=vec2(farU,clamp((elevation+3.)/14.,.06,.90));
+      vec2 farScale=vec2(1.,7./16.);
+      vec4 mountain=mikuniSample(vec2(0.,5./16.)+farLocal*farScale,farLocal,farScale);
+      float farCover=mikuniCoverage(mountain.a),nearCover=mikuniCoverage(shore.a);
+
+      // Even with parallax no crest reaches 18 degrees. The survey ends
+      // at +62 and -21. Converge to the linear mean of each end row before
+      // longitude becomes singular at the poles.
+      if(elevation>18.){
+        vec3 zenith=mix(vec3(.086,.213,.394),vec3(.034,.058,.146),night);
+        return mix(air,zenith,smoothstep(60.,84.,elevation));
       }
+      if(elevation< -21.){
+        vec3 ground=mix(vec3(.070,.083,.050),vec3(.021,.028,.023),night);
+        return mix(shore.rgb,ground,smoothstep(21.,72.,-elevation));
+      }
+
+      // Thin valley mist collects below the snow line on Fuji.
+      float column=1.-smoothstep(-1.5,6.8,elevation);
+      vec3 pathLight=mix(air,vec3(.32,.43,.56)*mix(1.,.54,night),.45);
+      vec3 distant=mix(mountain.rgb,pathLight,.097*column);
+      // The eastern ridge sits beyond the morning fog in the Hirano
+      // switchbacks. Match the trees' blue-hour fog, thinning at the crest.
+      float mist=night*smoothstep(-.25,.85,bearing.x)*smoothstep(-6.,1.,nearElevation);
+      vec3 ridge=mix(shore.rgb,vec3(.175,.212,.301),mist*(.50-.15*smoothstep(2.,16.,nearElevation)));
+      vec3 land=mix(mix(air,distant,farCover),ridge,nearCover);
       return lakeSurface(land,nearBearing,nearLocal.x*360.+360.,-nearElevation);
     }`;
   // Long grass covers the upper traverses and several open ledges between

@@ -2,6 +2,7 @@
   'use strict';
   const T=THREE, clamp=T.MathUtils.clamp, mix=T.MathUtils.lerp;
   const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+  const cameras=['Chase','Low chase','Bonnet','Cockpit'];
   const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
   function rng(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
   function texture(w,h,paint){
@@ -230,6 +231,7 @@
       scene.add(mesh);wetRoad.exclude(mesh);return mesh;
     }
     const markings=[stageMarkings(course),stageMarkings(course.reversed())];
+    TougeFinish.surface(markingMaterial,'compound',.13,.43,4.7);
     const roadHeight=makeRoadHeight(course,pavement.geometry.attributes.position,gravelGeometry.attributes.position,widths,strip);
     wetRoad.dressVerge(scene,course,roadHeight);
     return {roadHeight,markings};
@@ -315,13 +317,15 @@
     const concrete=new T.TextureLoader().load(window.TougeArtURLs?.['roadside-concrete.webp']||'assets/art/roadside-concrete.webp');
     concrete.wrapS=concrete.wrapT=T.RepeatWrapping;concrete.colorSpace=T.SRGBColorSpace;concrete.anisotropy=8;
     const coping=new T.Mesh(geometry(cap,capIdx,capUV),new T.MeshStandardMaterial({
-      color:0xa0a497,map:concrete,bumpMap:concrete,bumpScale:.009,roughness:.87,side:T.DoubleSide}));
+      color:0xa0a497,map:concrete,roughness:.87,side:T.DoubleSide}));
+    TougeFinish.surface(coping.material,'roadside-concrete',.55,.35,-1);
     const bank=geometry(earth,earthIdx,earthUV,soilColors),bankVertices=bank.attributes.position.count;
     bank.setAttribute('rim',new T.BufferAttribute(new Float32Array(bankVertices),1));
     bank.setAttribute('grassCover',new T.BufferAttribute(new Float32Array(bankVertices),1));
     forestFloor.fill=bank;
     const fill=new T.Mesh(bank,forestFloor.bankMaterial);
     const drains=new T.Mesh(geometry(outlets,outletIdx,null,outletColors),new T.MeshStandardMaterial({vertexColors:true,roughness:.74,side:T.DoubleSide}));
+    TougeFinish.surface(drains.material,'cast',.12,.57,3);
     wall.name='Mossy retaining masonry';coping.name='Retaining wall coping';drains.name='Wall drainage outlets';
     fill.name='Forested retaining banks';
     for(const m of [wall,coping,fill,drains]){m.receiveShadow=true;m.castShadow=m!==drains;scene.add(m);}
@@ -336,13 +340,15 @@
     return texture(192,384,(ctx,w,h)=>{
       const image=ctx.createImageData(w,h);
       for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-        const x=((i+.5)/w-.5)*width,z=(.5-(j+.5)/h)*length-.035;
+        const x=((i+.5)/w-.5)*(width+1.04),z=(.5-(j+.5)/h)*(length+1.18)-.035;
         // The low underfloor cuts off skylight across the sill. At the tread,
         // ambient contact tightens to a short, much denser elliptical foot.
-        const floor=.72*Math.exp(-1.9*((x/(width*.96/2.52))**4+(z/(length*2.10/4.84))**6));
+        const dx=Math.max(0,Math.abs(x)-width*.294),dz=Math.max(0,Math.abs(z)-length*.376);
+        const radius=Math.hypot(dx,dz);
+        const floor=.86*Math.exp(-((radius/.39)**2))+.10*Math.exp(-((radius/.66)**2));
         let contact=0;
         for(const [axle,track] of [[axles.front,axles.frontTrack],[axles.rear,axles.rearTrack]])
-          contact+=.89*Math.exp(-1.7*(((Math.abs(x)-track)/.238)**2+((z-axle)/.35)**2));
+          contact+=Math.exp(-1.4*(((Math.abs(x)-track)/.234)**2+((z-axle)/.304)**2));
         const p=(j*w+i)*4;image.data[p]=image.data[p+1]=image.data[p+2]=255;
         image.data[p+3]=Math.round(255*Math.min(.96,floor+contact*(1-floor)));
       }
@@ -354,7 +360,7 @@
   class GroundPatch {
     constructor(scene,material,width,length,offsetX,offsetZ,rows) {
       this.local=[];
-      const idx=[],uv=[],cols=3;
+      const idx=[],uv=[],cols=rows>7?5:3;
       for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
         const u=col/(cols-1),v=row/(rows-1);
         this.local.push([offsetX+(u-.5)*width,offsetZ+(v-.5)*length]);
@@ -410,17 +416,27 @@
       // A new mountain owns a fresh canvas. Release the old context and all
       // its targets; a genuinely lost context on the live canvas can recover.
       const renderer=this.renderer;
+      this.film?.dispose();this.sky?.userData.release?.();
+      this.parkedMap?.dispose();this.wetRoad?.target.dispose();this.rearView?.dispose();
+      // Drop renderer-owned listeners from shared textures. Their decoded
+      // images remain in the CPU cache, ready to upload for the next pass.
+      TougeFinish.releaseMaps();TougeGrass.releaseMaps();TougeLighting.releaseMaps();
       if(!renderer.domElement.isConnected)renderer.forceContextLoss();
       renderer.dispose();
     }
     *build(canvas,activeCourse,vehicle){
       const course=activeCourse.physicalCourse;
-      this.renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
+      // The WebGL 2 canvas receives one fullscreen triangle. Allocate
+      // multisampling on the scene geometry only. WebGL 1 presents directly.
+      const options={powerPreference:'high-performance',alpha:false,stencil:false};
+      const context=canvas?.getContext?.('webgl2',{...options,antialias:false})||null;
+      this.renderer=new T.WebGLRenderer({...options,canvas,context,antialias:!context});
       this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.04;
       this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
       this.scene=new T.Scene();this.scene.background=new T.Color(0x899da6);this.scene.fog=new T.FogExp2(0x596d74,.00215);
       this.camera=new T.PerspectiveCamera(60,1,.35,2350);this.camera.rotation.order='YXZ';
       if(course.mapId==='fuji')this.camera.layers.enable(TougeGrass.fineDetailLayer);
+      this.rearView=new TougePassReflections.RearView();
       this.cameraMode=0;this.viewHeading=0;this.look=new T.Vector3();this.targetPos=new T.Vector3();
       this.reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       this.touchMikuni=course.mapId==='fuji' && window.matchMedia('(any-pointer: coarse)').matches;
@@ -450,6 +466,7 @@
           if(object!==this.sky && (object.isMesh || object.isGroup))object.matrixAutoUpdate=false;
         });
       }
+      this.film=new TougeFilm(this.renderer,window.matchMedia('(any-pointer: coarse)').matches||innerWidth<760);
       this.rig=new T.Group();this.rig.rotation.order='YXZ';this.scene.add(this.rig);
       this.parkedStation=NaN;this.parkedMap=null;this.probeCenter=new T.Vector3();
       this.vehicles=new Map();this.vehicleProbes={};
@@ -487,11 +504,13 @@
         yield* TougeCarOcclusion.install.steps(car,id);
         const reflections=yield* TougePassReflections.install.steps(car.group,course,this.vehicleProbes);
         yield;
+        TougeFinish.coachwork(car,id);
+        this.film.register(car);
         const mounts=car.mounts||{};
         const [width,length]=mounts.shadowSize||[2.52,4.84];
-        const shade=new T.MeshBasicMaterial({map:chassisShadow(width,length,car.axles),color:0x10151a,
-          transparent:true,opacity:.85,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
-        const ground=new T.Group(),patches=[new GroundPatch(ground,shade,width,length,0,-.035,7)];
+        const shade=new T.MeshBasicMaterial({map:chassisShadow(width,length,car.axles),color:0x040508,
+          transparent:true,opacity:.96,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+        const ground=new T.Group(),patches=[new GroundPatch(ground,shade,width+1.04,length+1.18,0,-.035,11)];
         const [x,y,z]=mounts.headlamp||[.595,.639,-2.079],lamps=[];
         const [tailX,tailZ]=mounts.tailLamp||[.635,2.33];
         for(const side of [-1,1]){
@@ -511,6 +530,7 @@
       }
       this.rig.add(kit.car.group);this.scene.add(kit.ground);
       this.vehicleId=id;this.car=kit.car;this.carLighting=kit.reflections;
+      this.mirrors=this.car.body.getObjectByName('mirrors');
       this.headlamps=kit.lamps;this.groundPatches=kit.patches;
       this.wheelLocations=kit.contacts;this.preparedCourses=kit.prepared;
       if(this.effects){
@@ -523,18 +543,19 @@
       return buildBatches(this.mountVehicle(id,this.course.physicalCourse),pause);
     }
     async warmGraphics(pause){
-      await this.sky.userData.whenReady();
+      await Promise.all([this.sky.userData.whenReady(),this.carLighting.whenReady()]);
       await pause();
       const {renderer,scene,camera}=this;
-      // The wet road and traffic mirrors render into linear targets. They use
-      // different shader variants from the final tone-mapped display pass.
+      // Main view, wet road and traffic mirrors share scene-linear variants.
+      // Warm display shaders separately only on the direct-render fallback.
       const previous=renderer.getRenderTarget();
       try{
         renderer.setRenderTarget(this.wetRoad.target);
         renderer.compile(scene,camera);
       }finally{renderer.setRenderTarget(previous);}
       await pause();
-      renderer.compile(scene,camera);await pause();
+      if(this.film.active)this.film.warm();else renderer.compile(scene,camera);
+      await pause();
       const materials=new Set(),maps=new Set();
       const addMap=map=>{
         if(map?.isTexture && !map.isRenderTargetTexture && map.image)maps.add(map);
@@ -545,6 +566,7 @@
         if(object.customDepthMaterial)materials.add(object.customDepthMaterial);
       });
       for(const mat of materials){
+        this.film.preserveMotion(mat);
         for(const value of Object.values(mat))addMap(value);
         // onBeforeCompile binds the terrain scans and pass-probe atlas.
         const uniforms=renderer.properties.get(mat).uniforms || mat.uniforms;
@@ -585,7 +607,9 @@
       }
     }
     async settleUploads(pause){
-      if(!this.touchMikuni || !this.renderer.capabilities.isWebGL2)return;
+      // Do not let pending uploads or the first shadow pass land on the
+      // first timed physics tick. Yield to input while the GPU drains.
+      if(!this.renderer.capabilities.isWebGL2)return;
       const gl=this.renderer.getContext();
       const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
       if(!fence)return;
@@ -614,11 +638,14 @@
     }
     setCarLighting(night){
       this.carLighting.setNight(night);this.car.setNight?.(night);
-      if(night && !this.dippedBeam)this.dippedBeam=TougeLighting.headlampPattern();
+      // Drop projection masks before the terrain and two lamps together
+      // exhaust the fragment samplers on minimum-spec WebGL 1 hardware.
+      const project=night && this.renderer.capabilities.maxTextures>=11;
+      if(project && !this.dippedBeam)this.dippedBeam=TougeLighting.headlampPattern();
       for(const light of this.headlamps){
         const side=Math.sign(light.position.x);
-        light.map=night?this.dippedBeam:null;light.color.setHex(night?0xffecd5:0xffe7be);
-        light.intensity=night?1500:['ae86','fd3s','fc3s'].includes(this.vehicleId)?0:82;light.distance=night?91:45;light.decay=night?1.86:1.55;
+        light.map=project?this.dippedBeam:null;light.color.setHex(night?0xffecd5:0xffe7be);
+        light.intensity=night?(project?1500:610):['ae86','fd3s','fc3s'].includes(this.vehicleId)?0:82;light.distance=night?91:45;light.decay=night?1.86:1.55;
         light.angle=night?.47:.39;light.penumbra=night?.56:.61;
         light.target.position.set(side*(night?1.34:.81),night?-.05:-.7,night?-34:-24);
       }
@@ -631,17 +658,26 @@
     resize(){
       const w=window.innerWidth,h=window.innerHeight;this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
       this.maxScale=Math.min(window.devicePixelRatio||1,w<760||this.touchMikuni?1.45:1.75);
+      // Bound HDR and history memory on high-DPI displays. The responsive
+      // canvas retains CSS dimensions and the HUD stays at native resolution.
+      const edge=this.renderer.capabilities.maxTextureSize/Math.max(1,w,h);
+      this.maxScale=Math.min(this.maxScale,edge);
+      if(this.film.active)this.maxScale=Math.min(this.maxScale,
+        Math.sqrt((this.film.coarse?1850000:4200000)/Math.max(1,w*h)));
+      this.minScale=Math.min(.75,this.maxScale*.70);
       this.scale=Math.min(this.scale,this.maxScale);
-      this.renderer.setPixelRatio(this.scale);this.renderer.setSize(w,h,false);
+      this.renderer.setDrawingBufferSize(w,h,this.scale);
+      this.film.resize();
     }
     reset(){this.effects.clear();this.spray.clear();this.cameraReady=false;this.shake=0;this.lastX=NaN;}
     exhaustPop(strength){this.effects.exhaust.pop(strength);}
-    cycleCamera(){this.cameraMode=(this.cameraMode+1)%3;this.cameraReady=false;return ['Chase','Low chase','Bonnet'][this.cameraMode];}
+    get cameraName(){return cameras[this.cameraMode];}
+    cycleCamera(){this.cameraMode=(this.cameraMode+1)%cameras.length;this.cameraReady=false;return this.cameraName;}
     wallReflection(contact,heading){
       const station=this.course.physicalStation(contact.s);
       const wall=this.walls.find(w=>station>=w.start && station<=w.end);
       if(!wall)return null;
-      const facing=this.cameraMode===2?heading:this.orbitHeading??this.viewHeading,side=wall.side*this.course.direction;
+      const facing=this.cameraMode>=2?heading:this.orbitHeading??this.viewHeading,side=wall.side*this.course.direction;
       return {
         side:side*Math.cos(facing-contact.heading),
         distance:Math.abs(side*wall.offset-contact.offset),
@@ -674,6 +710,21 @@
         this.legOffsets[i]=(pads[i].y-support)/normalY;
       }
       for(const patch of this.groundPatches)patch.update(c.x,c.z,sin,cos,index,this.roadHeight);
+    }
+    positionCockpit(dt,c,cut,pan) {
+      // Keep eye, instruments and wheel in the same sprung frame. Look
+      // partway through a slide so the exit stays inside the windscreen.
+      const driver=this.car.driver,eye=this.targetPos.fromArray(driver.userData.eye);
+      const slip=wrap(c.heading-c.travel);
+      const turn=this.reducedMotion?0:clamp(-.36*slip,-.245,.245)*smooth(3,11,c.speed);
+      this.glance=cut?turn:mix(this.glance,turn,1-Math.exp(-dt*8));
+      // Fade the automatic look into the corner as the player turns
+      // towards a side window. Keep the eye anchored as the view returns.
+      const yaw=pan?pan.yaw+this.glance*(1-smooth(0,1.2,Math.abs(pan.yaw))):this.glance;
+      const drop=pan?10*Math.tan(Math.atan(.149)-pan.pitch):1.49;
+      this.look.set(eye.x+10*Math.sin(yaw),eye.y-drop,eye.z-10*Math.cos(yaw));
+      driver.localToWorld(eye);driver.localToWorld(this.look);
+      this.camera.position.copy(eye);
     }
     positionChase(dt,c,cut) {
       const p=c.contact,low=this.cameraMode===1,speed=this.viewSpeed;
@@ -721,10 +772,27 @@
       this.viewGrade=cut?grade:mix(this.viewGrade,grade,1-Math.exp(-dt*6));
       this.look.set(c.x+Math.sin(aim)*11,y+1.08+this.viewGrade*11,c.z-Math.cos(aim)*11);
     }
-    positionWalkaround(view){
+    positionWalkaround(view,cabin){
+      if(cabin){
+        // Keep the eye fixed inside the car while the player looks around.
+        // The seat position and instrument sightline are authored in body space.
+        const body=this.car.body,p=this.targetPos.fromArray(cabin.eye);
+        const d=this.look.fromArray(cabin.target).sub(p);
+        // A tall phone shows only half of the dashboard. Favour the
+        // right-hand drive instrument pod while keeping the console in view.
+        const bias=.245*(1-smooth(.53,1.06,this.camera.aspect));
+        const yaw=Math.atan2(d.x,-d.z)+view.yaw+bias;
+        const pitch=Math.atan2(d.y,Math.hypot(d.x,d.z))+view.pitch,flat=Math.cos(pitch);
+        d.set(Math.sin(yaw)*flat,Math.sin(pitch),-Math.cos(yaw)*flat).add(p);
+        body.localToWorld(p);body.localToWorld(d);
+        this.camera.position.copy(p);this.camera.up.transformDirection(body.matrixWorld);
+        return;
+      }
       const distance=5.85/view.zoom,flat=distance*Math.cos(view.pitch);
       this.rig.localToWorld(this.targetPos.set(Math.sin(view.yaw)*flat,.61+distance*Math.sin(view.pitch),-Math.cos(view.yaw)*flat));
-      this.rig.localToWorld(this.look.set(0,.61,-.025));
+      // Keep the wheels clear of the two-row picker on short portrait screens.
+      const compact=(1-smooth(.66,.95,this.camera.aspect))*(1-smooth(605,775,innerHeight));
+      this.rig.localToWorld(this.look.set(0,.61-.50*compact/view.zoom,-.025));
       this.camera.position.copy(this.targetPos);
     }
     positionMouseOrbit(c,orbit){
@@ -804,7 +872,9 @@
       if(this.sky.userData.fuji)this.sky.material.uniforms.lakeTime.value=this.elapsed;
       this.car.setDisplayMode(!!walkaround);
       const placed=c.placementId!==this.placementId;
-      const viewCut=!this.cameraReady || placed || this.wasWalkaround!==!!walkaround;
+      const cabin=walkaround?.cabin && this.car.mounts?.cabin;
+      const viewCut=!this.cameraReady || placed || this.wasWalkaround!==!!walkaround || !!this.wasInCabin!==!!cabin;
+      this.wasInCabin=!!cabin;
       const cut=viewCut || !!walkaround;
       this.wasWalkaround=!!walkaround;
       if(placed){this.placementId=c.placementId;this.effects.cut();this.spray.clear();this.shake=0;}
@@ -816,15 +886,18 @@
       this.bodyPitch=cut?targetPitch:mix(this.bodyPitch,targetPitch,1-Math.exp(-dt*10));
       const brake=clamp(Math.max(c.brake||0,c.handbrake?.72:0),0,1);
       const rollingScale=(c.rollingRadius??TougeDrive.rollingRadius)/this.car.axles.radius;
-      this.car.setMotion({wheelAngle:c.wheelAngle*rollingScale,rearWheelAngle:c.rearWheelAngle*rollingScale,
+      const speed=Math.abs(c.speed);
+      this.car.setMotion({speed,rpm:c.rpm,wheelAngle:c.wheelAngle*rollingScale,rearWheelAngle:c.rearWheelAngle*rollingScale,
         steer:-(c.steerAngle??c.wheel*.44),rearSteer:-(c.rearSteer||0),brake,bodyRoll:this.bodyRoll,bodyPitch:this.bodyPitch,
         suspensionOffsets:this.legOffsets,reversing:c.gear<0});
-      this.tailReflection.opacity=this.course.night?.086+.18*brake:.027+.075*brake;
-      const speed=Math.abs(c.speed);
+      this.car.updateLightSpill(this.course.night,brake);
+      this.tailReflection.opacity=this.course.night?.017+.077*brake:.0038+.028*brake;
       this.viewSpeed=cut?speed:mix(this.viewSpeed,speed,1-Math.exp(-dt*3.9));
       const bonnet=!walkaround && this.cameraMode===2;
+      const cockpit=!walkaround && this.cameraMode===3;
       this.camera.up.set(0,1,0);this.orbitHeading=null;
-      if(walkaround)this.positionWalkaround(walkaround);
+      if(walkaround)this.positionWalkaround(walkaround,cabin);
+      else if(cockpit)this.positionCockpit(dt,c,cut,simulate?orbit:null);
       else if(bonnet){
         // Place the lens just forward of the windshield in the sprung frame.
         // The cowl/bonnet remain below the near plane through roll and pitch.
@@ -841,13 +914,15 @@
       this.camera.lookAt(this.look);
       this.shake=Math.max(0,this.shake-dt*2.8);
       if(!walkaround && !this.reducedMotion){
-        this.camera.rotateZ(Math.sin(this.elapsed*43)*this.shake*.008-this.bodyRoll*(bonnet?.8:.12));
+        this.camera.rotateZ(Math.sin(this.elapsed*43)*this.shake*.008-this.bodyRoll*(bonnet?.8:cockpit?.6:.12));
       }
-      const baseFov=walkaround?31:(bonnet?70:this.cameraMode===1?60:59)+Math.min(7,this.viewSpeed*.16);
-      const minHorizontal=walkaround?52:bonnet?53:(this.cameraMode===1?50:46);
+      const baseFov=cabin?cabin.fov/walkaround.zoom:walkaround?31:
+        cockpit?67+(this.reducedMotion?0:Math.min(3,this.viewSpeed*.08)):(bonnet?70:this.cameraMode===1?60:59)+Math.min(7,this.viewSpeed*.16);
+      const minHorizontal=cabin?77/walkaround.zoom:walkaround?52:cockpit?64:bonnet?53:(this.cameraMode===1?50:46);
       const portraitFov=2*Math.atan(Math.tan(T.MathUtils.degToRad(minHorizontal*.5))/this.camera.aspect);
       const fov=Math.max(baseFov,Math.min(94,T.MathUtils.radToDeg(portraitFov)));
-      const near=(walkaround || bonnet) ? .09 : .35;
+      this.camera.userData.driverEye=cockpit?this.car.driver.id:null;
+      const near=cabin?.030:cockpit?.107:(walkaround || bonnet) ? .09 : .35;
       if(Math.abs(fov-this.camera.fov)>.0005 || near!==this.camera.near){
         this.camera.fov=fov;this.camera.near=near;this.camera.updateProjectionMatrix();
       }
@@ -883,24 +958,34 @@
         this.parkedStation=c.contact.s;
       }
       this.carLighting.setParked(walkaround?this.parkedMap?.texture||null:null,this.probeCenter);
-      this.wetRoad.update(this.renderer,this.scene,this.camera,c,this.sky,dt,viewCut,this.scale,mirrorDrawn);
+      const rearDrawn=this.rearView.update(this,cockpit,viewCut,mirrorDrawn);
+      this.wetRoad.update(this.renderer,this.scene,this.camera,c,this.sky,dt,viewCut,this.scale,mirrorDrawn || rearDrawn);
       const shadow=this.renderer.shadowMap,auto=shadow.autoUpdate;
       if(!newShadow)shadow.autoUpdate=false;
-      try{this.renderer.render(this.scene,this.camera);}
-      finally{shadow.autoUpdate=auto;}
+      // Meter the cockpit for the dash only during the main render.
+      const exposure=this.renderer.toneMappingExposure;
+      if(cabin)this.renderer.toneMappingExposure=exposure*(this.course.night?1.9:1.20);
+      else if(cockpit)this.renderer.toneMappingExposure=exposure*(this.course.night?1.28:1.08);
+      try{this.film.render(this,this.camera,dt,speed,viewCut,simulate && !walkaround);}
+      finally{shadow.autoUpdate=auto;this.renderer.toneMappingExposure=exposure;}
     }
     measureFrame(dt) {
       // A sustained run of missed 60 Hz presents matters before frame time
       // reaches 43 ms. A tab return or a single long load says little about
       // the pixel budget, so leave the resolution alone on those frames.
-      if(!(dt>0 && dt<.12))return;
+      if(!(dt>0) || document.hidden)return;
+      if(dt>=.12){
+        if(!this.stalled){this.stalled=true;return;}
+        dt=.085;
+      }else this.stalled=false;
+      this.film.budget(dt,this.scale<=this.minScale+.04);
       if(dt>.025){this.slowTime+=dt*clamp((dt-.020)/.013,.35,1.4);this.fastTime=0;}
       else {
         this.slowTime=Math.max(0,this.slowTime-dt*.60);
         this.fastTime=dt<.0195?Math.min(8,this.fastTime+dt):Math.max(0,this.fastTime-dt*2);
       }
-      if(this.slowTime>1.5 && this.scale>.76){
-        this.scale=Math.max(.75,this.scale*.86);this.slowTime=0;this.resize();
+      if(this.slowTime>1.5 && this.scale>this.minScale+.01){
+        this.scale=Math.max(this.minScale,this.scale*.86);this.slowTime=0;this.resize();
       }else if(this.fastTime>=8 && this.scale<this.maxScale-.001){
         this.scale=Math.min(this.maxScale,this.scale*1.12);this.fastTime=0;this.resize();
       }

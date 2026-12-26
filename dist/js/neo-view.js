@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   class ChaseOrbit {
-    constructor(canvas,active) {
+    constructor(canvas,active,inCockpit=()=>false) {
       this.canvas=canvas;this.pointer=null;this.yaw=0;this.pitch=0;this.returnTime=0;
       canvas.addEventListener('pointerdown',e=>{
         if(!active() || e.pointerType!=='mouse' || e.button!==0 || e.ctrlKey || this.pointer!==null)return;
@@ -13,12 +13,20 @@
         if(e.pointerId!==this.pointer)return;
         if(!active()){this.reset();return;}
         if(!(e.buttons&1)){this.release();return;}
-        // A drag across half a desktop viewport can cover a full revolution.
-        const turn=2*Math.PI/THREE.MathUtils.clamp(canvas.clientWidth*.49,310,870);
-        const tilt=1.98/THREE.MathUtils.clamp(canvas.clientHeight,320,900);
-        const yaw=this.yaw+(e.clientX-this.x)*turn;
-        this.yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));
-        this.pitch=THREE.MathUtils.clamp(this.pitch+(e.clientY-this.y)*tilt,-.34,.98);
+        const dx=e.clientX-this.x,dy=e.clientY-this.y;
+        const clamp=THREE.MathUtils.clamp;
+        if(inCockpit()){
+          // Grab the view as in the garage. Limit head travel so a long
+          // drag never flips the steering reference or goes through the seat.
+          const step=3.35/clamp(Math.min(canvas.clientWidth,canvas.clientHeight),300,970);
+          this.yaw=clamp(this.yaw-dx*step,-1.42,1.42);
+          this.pitch=clamp(this.pitch+dy*step*.62,-.53,.46);
+        }else{
+          // A drag across half a desktop viewport can cover a full revolution.
+          const yaw=this.yaw+dx*2*Math.PI/clamp(canvas.clientWidth*.49,310,870);
+          this.yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));
+          this.pitch=clamp(this.pitch+dy*1.98/clamp(canvas.clientHeight,320,900),-.34,.98);
+        }
         this.x=e.clientX;this.y=e.clientY;
       });
       for(const name of ['pointerup','pointercancel','lostpointercapture']){
@@ -49,7 +57,7 @@
   }
   class CarWalkaround {
     constructor(canvas,active) {
-      this.view={yaw:.92,pitch:.135,zoom:1};
+      this.exterior={yaw:.92,pitch:.135,zoom:1};this.view=this.exterior;
       this.pointers=new Map();this.pending=2;
       const coords=e=>({x:e.clientX,y:e.clientY});
       const distance=()=>{const [a,b]=this.pointers.values();return Math.hypot(a.x-b.x,a.y-b.y);};
@@ -76,9 +84,19 @@
         this.move(0,0,Math.exp(-THREE.MathUtils.clamp(pixels,-250,250)*.0015));
       },{passive:false});
     }
-    reset(){this.pointers.clear();Object.assign(this.view,{yaw:.92,pitch:.135,zoom:1});this.pending=2;}
+    setCabin(inside){
+      this.pointers.clear();
+      this.view=inside?{cabin:true,yaw:0,pitch:0,zoom:1}:this.exterior;
+      this.pending=2;
+    }
+    reset(){this.setCabin(false);Object.assign(this.view,{yaw:.92,pitch:.135,zoom:1});}
     move(yaw,pitch,zoom=1) {
       const v=this.view;
+      if(v.cabin){
+        v.yaw=(v.yaw-yaw)%(Math.PI*2);
+        v.pitch=THREE.MathUtils.clamp(v.pitch+pitch,-.80,.88);
+        v.zoom=THREE.MathUtils.clamp(v.zoom*zoom,.82,2.1);this.pending=2;return;
+      }
       v.yaw=(v.yaw+yaw)%(Math.PI*2);
       v.pitch=THREE.MathUtils.clamp(v.pitch+pitch,-.058,.64);
       v.zoom=THREE.MathUtils.clamp(v.zoom*zoom,.89,1.7);this.pending=2;
@@ -86,12 +104,20 @@
     key(code) {
       const delta={ArrowLeft:[-.16,0],ArrowRight:[.16,0],ArrowUp:[0,.062],ArrowDown:[0,-.062],
         Equal:[0,0,1.1],NumpadAdd:[0,0,1.1],Minus:[0,0,1/1.1],NumpadSubtract:[0,0,1/1.1]}[code];
-      if(!delta)return false;this.move(...delta);return true;
+      if(!delta)return false;
+      if(this.view.cabin)delta[0]*=-1;
+      this.move(...delta);return true;
     }
     render(world,car,dt,pad) {
       const x=pad?.axes[2]||0,y=pad?.axes[3]||0;
       if(Math.abs(x)>.16 || Math.abs(y)>.16)this.move(x*dt*2.2,-y*dt*.9);
-      if(this.pending>0){world.render(dt,car,false,this.view);this.pending--;}
+      // Settle one complete subpixel sequence, then let the garage sleep.
+      if(this.pending===2 && world.film?.active)this.toSettle=8;
+      if(this.pending>0 || this.toSettle>0){
+        world.render(dt,car,false,this.view);
+        if(this.pending>0)this.pending--;
+        if(this.toSettle>0)this.toSettle--;
+      }
     }
   }
   window.TougeCarWalkaround=CarWalkaround;

@@ -49,6 +49,13 @@ def main():
         "Three.js (MIT)": (DIST / "vendor/THREE-LICENSE.txt").read_text(encoding="utf-8"),
         "Barlow (SIL OFL)": (DIST / "assets/fonts/OFL.txt").read_text(encoding="utf-8"),
         "Mount Fuji terrain (NASA/NGA SRTM 1 Arc-Second Global, USGS)": "https://doi.org/10.5066/F7PR7TFT",
+        "Poly Haven HDR environments (CC0, converted for real-time lighting)": {
+            "license": "https://polyhaven.com/license",
+            "Kloppenheim 06": "https://polyhaven.com/a/kloppenheim_06_puresky",
+            "Dikhololo Night": "https://polyhaven.com/a/dikhololo_night",
+            "Kloofendal 48d Partly Cloudy": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+            "Qwantani Dawn": "https://polyhaven.com/a/qwantani_dawn_puresky",
+        },
         "Poly Haven materials (CC0)": {
             "license": "https://polyhaven.com/license",
             "Asphalt 04, Sergej Majboroda and Jenelle van Heerden": "https://polyhaven.com/a/asphalt_04",

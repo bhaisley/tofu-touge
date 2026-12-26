@@ -179,14 +179,15 @@
       const nx=a[0]+b[0],nr=a[1]+b[1],len=Math.hypot(nx,nr)||1;
       return [nx/len,nr/len];
     });
-    for(let i=0;i<slices;i++) {
-      const u0=1-i/slices,u1=1-(i+1)/slices,a=i*tau/slices,b=(i+1)*tau/slices;
-      for(let k=0;k<rows.length-1;k++){
-        const [x,r,v=profileV[k]]=rows[k],[x1,r1,v1=profileV[k+1]]=rows[k+1];
-        const n0=normals[k],n1=normals[k+1],dir=edges[k];
-        batch.face(finish,[polar(x,r,a),polar(x,r,b),polar(x1,r1,b),polar(x1,r1,a)],
-          polar(dir[0],dir[1],(a+b)*.5),color,[[u0,v],[u1,v],[u1,v1],[u0,v1]],
-          [polar(n0[0],n0[1],a),polar(n0[0],n0[1],b),polar(n1[0],n1[1],b),polar(n1[0],n1[1],a)]);
+    // Share each ring's vertices across adjacent bands. Duplicate only the
+    // UV seam, so anisotropic filtering still sees one full revolution.
+    const data=batch.buffer(finish),ink=batch.color(color),stride=slices+1;
+    for(let k=0;k<rows.length;k++){
+      const [x,r,v=profileV[k]]=rows[k],[nx,nr]=normals[k];
+      for(let i=0;i<=slices;i++){
+        const a=i*tau/slices;
+        const j=batch.vertex(data,polar(x,r,a),polar(nx,nr,a),[1-i/slices,v],ink);
+        if(i&&k)data.idx.push(j-stride-1,j-stride,j,j-stride-1,j,j-1);
       }
     }
   }
@@ -232,8 +233,8 @@
       const point=(t,v)=>{
         const roll=v*tau,r=.056+.130*t;
         const root=1-T.MathUtils.smoothstep(t,0,.23),foot=T.MathUtils.smoothstep(t,.82,1);
-        const width=.0190-.0047*t+.0037*root*root+.0066*foot*foot;
-        const depth=.0123+.0024*Math.sin(t*Math.PI)-.0031*foot*foot;
+        const width=.0209-.0049*t+.0037*root*root+.0066*foot*foot;
+        const depth=.0136+.0024*Math.sin(t*Math.PI)-.0031*foot*foot;
         const face=.079-.013*T.MathUtils.smoothstep(t,.32,.90)-.021*root*root-.022*foot*foot;
         const across=Math.sin(roll)*width;
         const y=r*ca-across*sa,z=r*sa+across*ca,radial=Math.hypot(y,z);
@@ -250,15 +251,15 @@
         }
         return [x,y,z];
       };
-      b.patch('wheel',16,16,point,(t,v)=>[
+      b.patch('wheel',14,14,point,(t,v)=>[
         Math.cos(v*tau),-Math.sin(v*tau)*sa,Math.sin(v*tau)*ca
       ],0x77766f,(t,v)=>[t*.12,v*.085]);
     }
-    b.patch('wheel',112,15,(u,v)=>{
+    b.patch('wheel',96,13,(u,v)=>{
       const a=u*tau,r=.023+(hubEdge(a)-.023)*v;
       return polar(plateHeight(r,a),r,a);
     },[1,0,0],0x74736b,(u,v)=>[.1+.14*v*Math.cos(u*tau),.1+.14*v*Math.sin(u*tau)]);
-    b.patch('wheel',96,4,(u,v)=>{
+    b.patch('wheel',80,3,(u,v)=>{
       const a=u*tau;
       return polar(.0684-.020*v,hubEdge(a)+.0016*Math.sin(v*Math.PI)-.004*v,a);
     },(u,v)=>polar(1-v,1,tau*u),0x62635e);

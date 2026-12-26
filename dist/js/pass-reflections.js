@@ -8,13 +8,13 @@
 
   // Six cosine-weighted hemispheres per station describe bounced light from
   // the road, forest and sky. Decode a thumbnail once, outside the frame loop.
-  function diffuseProbes(image, grid) {
+  function diffuseProbes(image, grid, gain) {
     const tile=24, canvas=document.createElement('canvas');
     canvas.width=grid.columns*tile;canvas.height=grid.rows*tile;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(image,0,0,image.width,image.height/2,0,0,canvas.width,canvas.height);
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
-    const decode=Array.from({length:256},(_,x)=>2**(x/255*3.169925)-1),samples=[],weights=new Float32Array(6);
+    const decode=Array.from({length:256},(_,x)=> (2**(x/255*4.087463)-1)/gain),samples=[],weights=new Float32Array(6);
     const size=grid.size,border=grid.border;
     for(let j=0;j<384;j++) {
       const y=1-2*(j+.5)/384,r=Math.sqrt(1-y*y),phi=j*2.39996323;
@@ -107,29 +107,49 @@
   // Capture is done when authoring the pass. Driving only interpolates two neighbours.
   function installLighting(car, course, atlas) {
     const grid = layout(course.length);
-    let night=false;
-    if(!atlas.texture){
-      const file=course.mapId==='fuji'?'fuji-reflections.webp':'haruna-reflections.webp';
-      const url=window.TougeArtURLs?.[file]||'assets/art/'+file+(course.mapId==='fuji'?'?v=0.4.2':'');
-      atlas.texture=new T.TextureLoader().load(url,map=>{
-        atlas.bounce=diffuseProbes(map.image,grid);
-      });
-      // Every car on the same pass uses the same north-up probe captures.
-      atlas.texture.flipY=false;atlas.texture.colorSpace=T.NoColorSpace;
-      atlas.texture.generateMipmaps=false;atlas.texture.minFilter=T.LinearFilter;
+    // Hold one GPU atlas per mountain, even after selecting all six cars.
+    // Direction changes switch real captures, including lit windows, signs,
+    // the moon, the blue-hour terrain and the opposite roadside fixtures.
+    atlas.layers ||= [];
+    atlas.radiance ||= {value:null};
+    atlas.gain ||= {value:1};
+    function stage(night){
+      const key=night?1:0;
+      let layer=atlas.layers[key];
+      if(!layer){
+        const file=course.mapId+(night?'-night':'')+'-reflections.webp';
+        const url=window.TougeArtURLs?.[file]||'assets/art/'+file+'?v=0.8.0';
+        const gain=night?6:1;
+        layer=atlas.layers[key]={gain};
+        layer.ready=new Promise(resolve=>{
+          layer.texture=new T.TextureLoader().load(url,map=>{
+            layer.bounce=diffuseProbes(map.image,grid,gain);
+            resolve();
+          },undefined,()=>resolve());
+        });
+        const map=layer.texture;
+        map.name=file;map.flipY=false;map.colorSpace=T.NoColorSpace;
+        map.generateMipmaps=false;map.minFilter=T.LinearFilter;
+      }
+      if(atlas.live!==layer){
+        atlas.live?.texture.dispose();
+        atlas.live=layer;
+        atlas.gain.value=1/layer.gain;
+        atlas.radiance.value=layer.texture;
+      }
     }
     const uniforms = {
-      passRadiance: {value: atlas.texture}, passLoaded: {value: 0}, passBlend: {value: 0},passNightMask:{value:0},
-      passCenters: {value: [new T.Vector3(), new T.Vector3()]},
+      passRadiance:atlas.radiance, passLoaded:{value:0},passBlend:{value:0},radianceScale:atlas.gain,
+      passCenter: {value: new T.Vector3()},
       passTiles: {value: [new T.Vector2(), new T.Vector2()]},
       passDiffuseLight:{value:Array.from({length:6},()=>new T.Vector3())},
       parkedProbe:{value:0},parkedCenter:{value:new T.Vector3()}
     };
     const fragment = `
       uniform sampler2D passRadiance;
-      uniform float passLoaded, passBlend, parkedProbe, passNightMask;
+      uniform float passLoaded, passBlend, parkedProbe, radianceScale;
       uniform vec3 parkedCenter, passDiffuseLight[6];
-      uniform vec3 passCenters[2];
+      uniform vec3 passCenter;
       uniform vec2 passTiles[2];
       varying vec3 passPosition;
       vec2 passOct(vec3 r) {
@@ -137,54 +157,31 @@
         vec2 side = vec2(r.x < 0. ? -1. : 1., r.y < 0. ? -1. : 1.);
         return .5 + .5 * (r.z < 0. ? (1. - abs(r.yx)) * side : r.xy);
       }
-      vec3 passSourceLight(vec3 rgb) {
-        #ifdef TOUGE_LACQUER
-          // The pass is photographed in SDR. Dark canopy sits near .10 in
-          // linear light and the bright open sky reaches .70. Restore the
-          // illuminant's headroom before blending captures or filtering the coat.
-          float luminance=dot(rgb,vec3(.2126,.7152,.0722));
-          float sky=2.7*smoothstep(.12,.71,luminance)/max(1.,luminance);
-          return rgb*(1.+sky);
-        #else
-          return rgb;
-        #endif
-      }
-      vec2 passCoords(vec3 ray, vec3 center, vec2 tile) {
-        vec3 offset = passPosition - center;
+      // Both exposures see one direction. Otherwise, two separate 30 m
+      // spheres would split a zenith reflection by 69 degrees at mid-span.
+      vec2 passDirection(vec3 ray) {
+        vec3 offset = (passPosition-passCenter)*(1.-smoothstep(.12,.56,ray.y));
         float rd = dot(offset, ray);
         float hit = max(1., -rd + sqrt(max(1., rd * rd + 30. * 30. - dot(offset, offset))));
-        vec2 uv = passOct(normalize(offset + ray * hit));
-        return (tile + (${grid.border}.5 + uv * ${grid.size - 2 * grid.border - 1}.) / ${grid.size}.) /
-             vec2(${grid.columns}., ${2 * grid.rows}.);
+        vec2 uv = passOct(offset + ray * hit);
+        return (${grid.border}.5 + uv * ${grid.size - 2 * grid.border - 1}.) / ${grid.size}.;
       }
-      vec3 passSample(vec3 ray, vec3 center, vec2 tile, float roughness) {
-        vec2 uv=passCoords(ray,center,tile);
+      vec3 passSample(vec2 direction, vec2 tile, float roughness) {
+        vec2 uv=(tile+direction)/vec2(${grid.columns}., ${2 * grid.rows}.);
         vec3 sharp = texture2D(passRadiance, uv).rgb;
         vec3 wide = texture2D(passRadiance, uv + vec2(0.,.5)).rgb;
-        float blur=smoothstep(.055,.34,roughness);
-        #ifdef TOUGE_LACQUER
-          return mix(passSourceLight(exp2(sharp*3.169925)-1.),passSourceLight(exp2(wide*3.169925)-1.),blur);
-        #else
-          return exp2(mix(sharp,wide,blur)*3.169925)-1.;
-        #endif
+        // Blend the two widths in linear radiance, never in log space.
+        // The second lobe was integrated against a GGX distribution offline.
+        float blur=smoothstep(.06,.38,roughness);
+        return (mix(exp2(sharp*4.087463),exp2(wide*4.087463),blur)-1.)*radianceScale;
       }
       vec3 passLocalReflection(vec3 ray,float roughness) {
-        vec3 a = passSample(ray, passCenters[0], passTiles[0], roughness);
-        vec3 b = passSample(ray, passCenters[1], passTiles[1], roughness);
+        vec2 direction=passDirection(ray);
+        vec3 a = passSample(direction, passTiles[0], roughness);
+        vec3 b = passSample(direction, passTiles[1], roughness);
         return mix(a,b,passBlend);
       }
       vec3 passReflection(vec3 ray,float roughness,vec3 distant) {
-        if(passNightMask>.5){
-          if(parkedProbe>.5 || roughness>.64)return distant;
-          // The stationary tree line still occludes the night sky. Use only
-          // its angular visibility; all reflected radiance comes from the moonlit environment.
-          vec2 blur=vec2(0.,roughness > .28 ? .5 : 0.);
-          vec3 a=texture2D(passRadiance,passCoords(ray,passCenters[0],passTiles[0])+blur).rgb;
-          vec3 b=texture2D(passRadiance,passCoords(ray,passCenters[1],passTiles[1])+blur).rgb;
-          float sky=smoothstep(.044,.190,dot(mix(a,b,passBlend),vec3(.21,.72,.07)));
-          return distant*mix(.24,1.,mix(sky,1.,smoothstep(.34,.64,roughness)));
-        }
-        distant=passSourceLight(distant);
         if(passLoaded < .5 || parkedProbe>.5 || roughness>=.73) return distant;
         return mix(passLocalReflection(ray,roughness),distant,smoothstep(.38,.73,roughness));
       }
@@ -194,7 +191,7 @@
         vec3 local=w.x*(n.x>=0.?passDiffuseLight[0]:passDiffuseLight[1])
           +w.y*(n.y>=0.?passDiffuseLight[2]:passDiffuseLight[3])
           +w.z*(n.z>=0.?passDiffuseLight[4]:passDiffuseLight[5]);
-        return mix(sky,local,.84);
+        return mix(sky,local,.81);
       }`;
     const materials = new Set();
     car.traverse(mesh => {
@@ -223,15 +220,11 @@
             vec4 envMapColor=textureCubeUV(envMap,reflectVec,roughness);`)
           .replace('return envMapColor.rgb * envMapIntensity;',
             'return passReflection(reflectVec, roughness, envMapColor.rgb) * envMapIntensity;');
-        if(material.userData.lacquer)shader.fragmentShader=shader.fragmentShader.replace(
-          '#include <lights_physical_fragment>',
-          '#include <lights_physical_fragment>\n #ifdef USE_CLEARCOAT\n material.clearcoatF0=vec3(.052);\n #endif');
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\n' + (material.userData.lacquer?'#define TOUGE_LACQUER\n':'') + fragment)
+          .replace('#include <common>', '#include <common>\n' + fragment)
           .replace('#include <envmap_physical_pars_fragment>', environment);
       };
-      material.customProgramCacheKey = () => priorKey + (material.userData.lacquer?'/haruna-lacquer':
-        material.userData.routeReflections?'/haruna-reflections':'/haruna-bounce');
+      material.customProgramCacheKey = () => priorKey + (material.userData.routeReflections?'/route-reflections':'/route-bounce');
     }
     let previous = -1;
     let parkedTexture=null;
@@ -242,13 +235,12 @@
       for(const material of materials){material.envMap=texture;material.needsUpdate=true;}
     }
     function update(station) {
-      const bounce=atlas.bounce;
-      uniforms.passLoaded.value=bounce && !night?1:0;
-      uniforms.passNightMask.value=bounce && night?1:0;
+      const bounce=atlas.live?.bounce;
+      uniforms.passLoaded.value=bounce?1:0;
       const f = T.MathUtils.clamp(station / grid.spacing, 0, grid.count - 1);
       const first = Math.min(grid.count - 2, Math.floor(f));
       uniforms.passBlend.value = T.MathUtils.smoothstep(f - first, 0, 1);
-      if(bounce && !night){
+      if(bounce){
         const t=uniforms.passBlend.value;
         uniforms.passDiffuseLight.value.forEach((v,axis)=>{
           const j=first*18+axis*3;
@@ -256,27 +248,27 @@
             T.MathUtils.lerp(bounce[j+2],bounce[j+20],t));
         });
       }
+      const center=course.sample(station);
+      uniforms.passCenter.value.set(center.x,center.y+1.3,center.z);
       if (previous === first) return;
       previous = first;
       for (let i = 0; i < 2; i++) {
-        const k = first + i, p = course.sample(k * grid.spacing);
+        const k = first + i;
         uniforms.passTiles.value[i].set(k % grid.columns, Math.floor(k / grid.columns));
-        uniforms.passCenters.value[i].set(p.x, p.y + 1.3, p.z);
       }
     }
     function setNight(value){
-      night=value;
+      stage(value);
       setParked(null);
     }
-    return {setParked,setNight,update};
+    return {setParked,setNight,update,whenReady:()=>atlas.live?.ready};
   }
 
   // A parked car can afford a higher-resolution capture at its actual glass
   // height. Reuse the filtered cube for every orbit angle and subsequent visit.
   function captureParked(world,center){
     const {renderer,scene,sky,rig,wetRoad}=world,shadow=renderer.shadowMap;
-    const floatTarget=renderer.capabilities.isWebGL2?'EXT_color_buffer_float':'EXT_color_buffer_half_float';
-    if(!renderer.extensions.has(floatTarget))return null;
+    if(!TougeLighting.canFilterHDR(renderer))return null;
     // Resolve fine branches and the skyline on the parked glass at close zoom.
     // Driving uses the pass atlas. Only the walkaround allocates this capture.
     const size=innerWidth<760?128:renderer.domElement.width>=1350&&renderer.capabilities.maxTextureSize>=2048?512:256;
@@ -304,5 +296,73 @@
       renderer.setRenderTarget(target);shadow.autoUpdate=oldAuto;shadow.needsUpdate=true;cube.dispose();filter.dispose();
     }
   }
-  window.TougePassReflections = {layout, install, captureParked};
+  // One rear-facing camera feeds both convex door mirrors and the flat
+  // interior glass. No extra scene render in chase, bonnet or the garage.
+  class RearView {
+    constructor(){
+      this.eye=new T.PerspectiveCamera(2*T.MathUtils.radToDeg(Math.atan(.3)),3,.18,2350);
+      this.eye.userData.tougeReflectionPass=true;
+      this.eye.userData.tougeMirrorProbe=true;
+      this.aim=new T.Vector3();this.sphere=new T.Sphere();
+      this.frustum=new T.Frustum();this.matrix=new T.Matrix4();
+      this.previousInverse=new T.Matrix4();this.lastPos=new T.Vector3();
+      this.last=-Infinity;this.frames=0;
+    }
+    dispose(){this.target?.dispose();}
+    update(world,cockpit,cut,busy){
+      const {renderer,car,camera,film,sky,wetRoad,elapsed}=world;
+      const pane=world.mirrors;
+      if(!pane)return false;
+      const state=pane.material.userData.rearView;
+      state.rearLive.value=0;
+      if(!cockpit || renderer.getRenderTarget() || film.stats.quality===0 || wetRoad.useSmallTarget)return false;
+      camera.updateMatrixWorld();
+      this.frustum.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      let seen=false;
+      for(const lens of pane.userData.panes){
+        if(this.frustum.intersectsSphere(this.sphere.copy(lens).applyMatrix4(car.body.matrixWorld))){
+          seen=true;break;
+        }
+      }
+      if(!seen)return false;
+      const eye=this.eye;
+      car.body.localToWorld(eye.position.set(0,car.driver.position.y+1.1,2.40));
+      car.body.localToWorld(this.aim.set(0,car.driver.position.y+.34,12.4));
+      eye.lookAt(this.aim);eye.updateMatrixWorld(true);
+      const small=film.coarse || film.stats.quality<2 || world.scale<.83;
+      const dist2=this.lastPos.distanceToSquared(eye.position);
+      const stale=cut || elapsed-this.last>.45 || dist2>16;
+      const interval=dist2<.0025?.25:small?.092:.049;
+      const redraw=stale || (!busy && elapsed-this.last>=interval);
+      if(redraw){
+        if(!this.target){
+          const h=small?80:144;
+          this.target=new T.WebGLRenderTarget(3*h,h,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,
+            type:TougeLighting.canFilterHDR(renderer)?T.HalfFloatType:T.UnsignedByteType});
+          this.target.texture.colorSpace=T.LinearSRGBColorSpace;
+          this.target.texture.name='Road behind';
+        }
+        const shadow=renderer.shadowMap,auto=shadow.autoUpdate,dirty=shadow.needsUpdate;
+        const wet=wetRoad.uniforms.wetReady,ready=wet.value;
+        try{
+          // Keep the rig lights in the scene so this is the same shader
+          // set as the forward view. The lens starts behind the bumper.
+          shadow.autoUpdate=false;shadow.needsUpdate=false;wet.value=0;
+          sky.position.copy(eye.position);pane.material.visible=false;
+          renderer.setRenderTarget(this.target);renderer.render(world.scene,eye);
+        }finally{
+          renderer.setRenderTarget(null);pane.material.visible=true;
+          sky.position.copy(camera.position);wet.value=ready;
+          shadow.autoUpdate=auto;shadow.needsUpdate=dirty;
+        }
+        this.last=elapsed;this.frames++;
+        this.lastPos.copy(eye.position);this.previousInverse.copy(eye.matrixWorldInverse);
+      }
+      state.rearTurn.value.setFromMatrix4(this.matrix.multiplyMatrices(this.previousInverse,eye.matrixWorld));
+      state.roadBehind.value=this.target.texture;
+      state.rearLive.value=1;
+      return redraw;
+    }
+  }
+  window.TougePassReflections = {layout, install, captureParked, RearView};
 })();

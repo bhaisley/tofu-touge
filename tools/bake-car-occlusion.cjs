@@ -90,7 +90,7 @@ function bakeInBrowser(id) {
     };
   }
 
-  function shade(ray,p,n,reach) {
+  function shade(ray,p,n,reach,bias) {
     const nx=n.x,ny=n.y,nz=n.z;
     let tx,ty,tz;
     if(Math.abs(ny)<.9){const l=Math.hypot(nx,nz);tx=nz/l;ty=0;tz=-nx/l;}
@@ -98,7 +98,7 @@ function bakeInBrowser(id) {
     const bx=ny*tz-nz*ty,by=nz*tx-nx*tz,bz=nx*ty-ny*tx;
     const seed=Math.imul(Math.round(p.x*501),73856093)^Math.imul(Math.round(p.y*501),19349663)^Math.imul(Math.round(p.z*501),83492791);
     const angle=(seed>>>0)*Math.PI*2/4294967296,cs=Math.cos(angle),sn=Math.sin(angle);
-    const ox=p.x+nx*.0017,oy=p.y+ny*.0017,oz=p.z+nz*.0017;
+    const ox=p.x+nx*bias,oy=p.y+ny*bias,oz=p.z+nz*bias;
     let blocked=0;
     for(const [sx,sy,z] of directions) {
       const x=sx*cs-sy*sn,y=sx*sn+sy*cs;
@@ -116,15 +116,19 @@ function bakeInBrowser(id) {
     for(const part of receivers){
       const geo=part.mesh.geometry,pos=geo.attributes.position,n=geo.attributes.normal;
       normMatrix.getNormalMatrix(part.matrix);
+      // Door gaps and panel joints sit just above the lacquer. A ray
+      // starting inside a trim bead paints a dark triangular stain across
+      // the entire underlying panel. Clear the bead on paint receivers.
+      const bias=part.mesh.name==='paint'?.0065:.0017;
       part.bytes=new Uint8Array(pos.count);
       for(let i=0;i<pos.count;i++) {
         v.fromBufferAttribute(pos,i).applyMatrix4(part.matrix);
         normal.fromBufferAttribute(n,i).applyNormalMatrix(normMatrix).normalize();
         const key=[v.x,v.y,v.z].map(c=>Math.round(c*20000)).concat(
-          [normal.x,normal.y,normal.z].map(c=>Math.round(c*2000))).join(',');
+          [normal.x,normal.y,normal.z].map(c=>Math.round(c*2000)),bias).join(',');
         let amount=cache.get(key);
         if(amount===undefined){
-          amount=shade(query,v,normal,space.reach);cache.set(key,amount);
+          amount=shade(query,v,normal,space.reach,bias);cache.set(key,amount);
         }
         part.bytes[i]=amount;total++;mean+=amount;
       }

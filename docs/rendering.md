@@ -1,0 +1,113 @@
+# Tofu Touge · picture and sound in v0.8.0
+
+This build keeps the six playable cars, four lighting setups, 120 Hz driving model, controls, records and radio library. The renderer and sound engine read the simulation. The only extra driving preference is **Pause → Motion blur** on devices with the HDR path. It remembers the setting locally and respects the operating system’s reduced-motion preference.
+
+## What to try
+
+- In **Garage**, choose **Interior** and drag to look at the seats and dash. Switch to **Exterior** and move from the rear corner to the side of the NEO86. Check the flat spoiler, low glass, black lower bumper, wheel clearance and reflections over the rear arch.
+- In **Hairpin school**, try a clean slide in the AE86. Compare Low Chase, Bonnet and Cockpit. Listen for the change from exhaust behind the car to intake near the bonnet and a more muted engine inside.
+- On **Haruna Reverse**, look for the tail lamps illuminating the paint and the plate lamps picking out the registration. The headlight beams should remain visible across puddles.
+- On **Mikuni Pass**, look across Lake Yamanaka on the descent. Switch to **Mikuni Ascent** for the blue-hour sky, illuminated edge lines and the uphill benchmark.
+
+## Vehicle surfaces
+
+The models use procedural geometry in metres. The dimensions below refer to the visible shells at rest, measured across the fenders and up to the roof. Mirrors and aerials sit outside those envelopes. The NEO86 is a custom GR86 with styling adapted from Result Japan’s earlier 86 show car. Its arches and track are wider than a production GR86. The body dimensions do not retune the game’s handling or collision model.
+
+| Model | Length × fender width × roof height | Wheelbase | Visible details |
+| --- | --- | --- | --- |
+| Toyota NEO86 | 4,345 × 2,067 × 1,280 mm | 2,575 mm | Flat trunk blade, hooked lamps, black apron, twin outlets, stepped wheel rims |
+| Toyota Sprinter Trueno GT Apex | 4,205 × 1,625 × 1,335 mm | 2,400 mm | Long tinted hatch, wiper, retractable lamps, period bumper and side trim |
+| Mazda RX-7 FD3S | 4,295 × 1,760 × 1,230 mm | 2,425 mm | Rounded front fenders, wraparound glass, smoked light panel and high wing |
+| Mazda Savanna RX-7 FC3S | 4,335 × 1,690 × 1,270 mm | 2,430 mm | Squared nose, pop-up lamps, hatch and low wing |
+| Subaru Impreza WRX Type R STi GC8 | 4,350 × 1,690 × 1,405 mm | 2,520 mm | Two-door roofline, scoop, gold wheels, tall wing and shaped rear light clusters |
+| Nissan Skyline GT-R BNR32 | 4,545 × 1,755 × 1,355 mm | 2,615 mm | Boxed shoulders, long rear quarters, spoiler uprights and four circular tail lamps |
+
+Toyota’s [Sprinter Trueno lineage](https://www.toyota-global.com/company/history_of_toyota/75years/vehicle_lineage/car/id60009032/index.html) and [1983 launch information](https://global.toyota/en/detail/3810541) informed the AE86. The NEO86 uses [Result Japan’s kit](https://result-japan.net/items/696f0367286e6359c84cba20), the [Tokyo Auto Salon entry](https://www.tokyoautosalon.jp/2026/clist02/91001) and [show photographs](https://response.jp/article/img/2026/01/10/405853/2175438.html). See [the four rival cars and their reference photographs](akina-rivals.md) for the other bodies. The models use hand-shaped surfaces between the measured points.
+
+## Cabins and driver view
+
+[![The six dashboards in daylight](media/garage-interiors.jpg)](https://bhaisley.github.io/tofu-touge/docs/garage/)
+
+Each right-hand-drive interior has its own steering column, wheel centre, seat, instrument panel and eye position. See the [Trueno trim notes](ae86.md), [four rival cars](akina-rivals.md) and [Toyota’s GR86 interior](https://toyota.jp/gr86/usability/). The GR86 has a digital speed display and a segmented rev band. The five older cars have analog road speed and engine speed needles. The map, radios and secondary displays are trim details.
+
+The parked view hides the driver and lets you pan and zoom. In a run, the camera follows the driver’s eye as the body pitches and rolls. It looks partway through a slide unless reduced motion is enabled. A mouse drag takes priority over that motion. Only the driving camera omits the helmet from its own view. The arm solver bends shoulders and elbows toward two grips on the rotating rim. It allows the hands to slide at large steering angles and updates the existing vertex buffers.
+
+Curved windows draw their inner surfaces first. At a shallow angle the dark reverse face can otherwise cover the sky reflection on alternating triangles. The glass, seals and interior trim share boundaries. The garage test checks for holes in six directions from each cabin.
+
+The three mirrors share a rear-facing view from just behind the bumper. The door mirrors show wider angles than the centre glass. The renderer updates the texture only when a mirror is in view in Cockpit. It reprojects the last image through a turn between captures. At normal speeds the full setting targets about 20 updates per second at 432 × 144. The lighter setting targets about 11 at 240 × 80. When the frame budget tightens, the mirrors fall back to the environment reflection. This shared camera cannot show an exact reflection of the car’s flanks or cabin.
+
+## How a frame is built
+
+1. **Light and materials.** Four HDR environments supply the upper sky. The game decodes logarithmic radiance into linear light, blends it into each course’s photographic horizon and prefilters it with Three.js PMREM. A separate directional light casts shadows. A packed surface texture uses red and green for normal direction and blue for roughness. Paint has a second, clear dielectric coat. Rubber, metal, lenses, upholstery, wood, road markings, vegetation, rock and asphalt use different response curves. The lamps, transparent effects, sky and distant tree cards use specialized shaders. The HUD is composited separately.
+2. **Shadows and depth.** Each car has occlusion baked from its geometry, plus contact patches under the tires and chassis that follow the local road. A half-resolution desktop pass traces short rays against scene depth and estimates occlusion. It filters the result against the full-resolution depth so a wheel’s shadow stays on the pavement. Canopy visibility, light through leaves, height-dependent haze and directional scattering separate the forest from the distant ridge.
+3. **Reflections.** Driving uses 95 stations on Haruna and 139 on Mikuni for each direction, 468 in total. Adjacent captures share one corrected lookup direction, with less positional correction near the zenith. Filtering uses a sharp lobe and a wider GGX lobe, with six directional averages for diffuse light. Inspection mode can render a fresh cube near the car. Wet pavement uses a clipped planar view, normal distortion and angle-dependent Fresnel reflectance. Lake Yamanaka reflects the horizon along moving wave normals. These are real-time approximations. A moving object between capture stations cannot appear in a static probe.
+4. **Temporal reconstruction.** On capable WebGL 2 devices the main scene uses a half-float buffer and a depth texture. Eight subpixel offsets sample edges. Current and previous transforms reproject scenery, the sprung chassis and four independently spinning wheels. Transparent effects preserve the underlying surface ID. The resolve clips history in YCoCg color space and rejects depth discontinuities. Camera cuts, teleports, long frames and resizing reset it. Supported desktop GPUs add two geometry samples per pixel at up to 2.65 megapixels in the highest quality tier.
+5. **Lens and display.** Three progressively smaller images isolate bright highlights for bloom. A short depth-aware shutter uses screen velocity after history is resolved, keeping blur out of the next frame. The final pass balances the light, recovers some detail, gently darkens the corners, applies ACES filmic tone mapping and converts to sRGB with low-level dithering. HDR refers to internal lighting. Output is standard dynamic range.
+
+## Sound
+
+SuperCollider renders 53 local PCM assets, including six engine layers per car. Web Audio crossfades the loaded and closed-throttle layers, changes induction and exhaust with the camera, and places brief wall reflections on the correct side of the road. The naturally aspirated Trueno has no turbo channel. The FD3S brings in the second turbo as rpm and load rise. Tire scrub, sustained slides and wheel lock use separate sounds. Water and loose-shoulder sound follow the wheel contacts. The sounds are synthesized interpretations of the powertrains. The supplied music library and player are unchanged.
+
+## Performance and compatibility
+
+Touch devices start with temporal reconstruction and a lighter pass that keeps the baked and road-contact shadows. If frame intervals stay high, the game reduces resolution and then drops effects. It restores quality gradually as timing recovers. The main buffer is capped at 4.2 megapixels on desktop and 1.85 megapixels on touch. WebGL 1 and devices without renderable floating-point buffers present directly with simpler lighting. The scene still runs without filtered HDR environment maps when half-float targets are unavailable.
+
+The following measurements come from local Chrome on an Apple M5 Max using Metal. Each test moved the NEO86 at 80 km/h for 182 sampled frames in a 1,920 × 1,080 drawing buffer. The figures describe these sections after loading. They are not whole-course guarantees.
+
+| Stage | Median frame interval | 95th percentile | Median GPU time |
+| --- | --- | --- | --- |
+| Haruna dawn | 16.7 ms | 16.9 ms | 5.54 ms |
+| Haruna night | 16.7 ms | 16.7 ms | 4.75 ms |
+| Mikuni afternoon | 16.7 ms | 17.6 ms | 5.14 ms |
+| Mikuni blue hour | 16.6 ms | 17.6 ms | 4.82 ms |
+
+The packaged game’s Mikuni stress test repeated one six-second switchback with a tire plume and the headlights on. After one warm-up and three measured passes, both the desktop and touch-emulated runs returned 1,078 measured frame intervals, a 16.8 ms 99th percentile and no intervals over 33.3 ms. The touch run used a 1,180 × 820 CSS viewport at 2× on the same Mac. The renderer grew the drawing buffer from 1,180 × 820 to 1,480 × 1,028 as it measured spare frame time.
+
+The offline build also passed a separate macOS WebKit check in a native WKWebView. All four stages rendered with temporal filtering, motion blur and contact shadows. Framebuffer tests checked the moving image and plate decals, and the captured frames were visually reviewed. This check covers browser compatibility on the Mac.
+
+The same scenes on the earlier build also presented at about 60 Hz. The new lighting uses more GPU time, particularly on Mikuni in the afternoon. Test physical phones and tablets with the built-in **Mikuni benchmark**. A touch viewport on a desktop GPU only exercises the alternative rendering path.
+
+## Rebuilding and verification
+
+The game serves directly from `dist/`. The baked assets are included. Run `python3 tools/standalone.py` to produce the offline HTML file. For browser checks, make Playwright available to Node and set `CHROME_BIN` if you use an installed Chromium browser.
+
+```sh
+node tools/check-film.cjs
+node tools/check-film.cjs --touch
+node tools/check-film.cjs --reduced
+node tools/check-film.cjs --webgl1 --compact --no-float
+node tools/check-fuji-sky.cjs
+node tools/check-forest.cjs
+node tools/check-backlight.cjs
+node tools/check-garage.cjs
+node tools/check-chase-orbit.cjs
+node tools/check-handling.cjs
+node tools/check-presentation.cjs
+node tools/check-activities-ui.cjs
+node sound/sfx/check-mix.cjs
+node sound/sfx/check-playback.cjs
+```
+
+The film test checks actual framebuffer pixels, including the body and wheel tags, visibility of the license plate and decals, and the effect of switching the shutter off. It also checks the four route environments, camera history, resize behavior and adaptive quality. For an HTTP build, run `node tools/check-startup.cjs http://127.0.0.1:8477/` while serving `dist/` on that port.
+
+### Asset sources and tools
+
+The lighting sources are [Poly Haven’s CC0 panoramas](https://polyhaven.com/license). Use the 1K Radiance HDR files named below with `node tools/bake-lighting.cjs /path/to/hdr-files`. Lighting and surface baking require Sharp.
+
+| Course and time | Capture | Input file |
+| --- | --- | --- |
+| Haruna dawn | [Kloppenheim 06](https://polyhaven.com/a/kloppenheim_06_puresky) | `kloppenheim_06_puresky_1k.hdr` |
+| Haruna night | [Dikhololo Night](https://polyhaven.com/a/dikhololo_night) | `dikhololo_night_1k.hdr` |
+| Mikuni afternoon | [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | `kloofendal_48d_partly_cloudy_puresky_1k.hdr` |
+| Mikuni blue hour | [Qwantani Dawn](https://polyhaven.com/a/qwantani_dawn_puresky) | `qwantani_dawn_puresky_1k.hdr` |
+
+Run `node tools/bake-finishes.cjs` to rebuild the packed surface details. After changing a car’s geometry, use `node tools/bake-car-occlusion.cjs http://127.0.0.1:8477/ dist/assets/art/ae86-occlusion.webp ae86` with the relevant output and vehicle ID. After changing lighting or scenery, serve the updated game and rebuild the route reflections.
+
+```sh
+node tools/bake-reflections.cjs http://127.0.0.1:8477/ haruna
+node tools/bake-reflections.cjs http://127.0.0.1:8477/ haruna --night
+node tools/bake-reflections.cjs http://127.0.0.1:8477/ fuji
+node tools/bake-reflections.cjs http://127.0.0.1:8477/ fuji --night
+```
+
+To regenerate the effects, install SuperCollider and run `python3 sound/sfx/render.py`. Set `SCLANG` if the executable is outside the standard path. The game plays back the finished sounds locally and needs no synthesis process at runtime.

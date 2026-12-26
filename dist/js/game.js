@@ -21,8 +21,9 @@
   const loadTurns=[];
   const viewport=byId('viewport');
   const walkaround=new TougeCarWalkaround(viewport,()=>state==='viewcar');
-  const canOrbit=()=>state==='racing' && !dialog && world?.cameraMode<2;
-  const chaseOrbit=new TougeChaseOrbit(viewport,canOrbit);
+  const inCockpit=()=>world?.cameraMode===3;
+  const canOrbit=()=>state==='racing' && !dialog && (world?.cameraMode<2 || inCockpit());
+  const chaseOrbit=new TougeChaseOrbit(viewport,canOrbit,inCockpit);
   let count=3.1,accumulator=0,prevTime=0,lastHud=0,toastTime=0,controlTab='keyboard',focusReturn=null;
   const fixed=1/120, settingsKey='tofu-touge-settings-v1';
   // Title controls can run while the remaining graphics scripts download.
@@ -97,6 +98,7 @@
     byId('view-car').setAttribute('aria-label','Open garage, '+car.name+' '+car.trim);
     const next=byId('next-car');next.title='Switch to '+other.name+' '+other.trim;next.setAttribute('aria-label',next.title);
     byId('boost').hidden=vehicleId==='ae86';
+    setCabin(false);
   }
   function selectVehicle(id,persist=true){
     if((state!=='menu'&&state!=='viewcar') || dialog || id===vehicleId)return;
@@ -363,6 +365,7 @@
       });
       if(preparation!==job){pass.dispose();checkJob(job);}
       world=pass;job.built=null;
+      world.motionBlur=settings.motionBlur!==false;
     }
     const pass=world;
     for(;;){
@@ -418,9 +421,21 @@
     };
     if(window.requestIdleCallback)requestIdleCallback(warm,{timeout:600});else setTimeout(warm,100);
   }
-  function leaveCar(){menu();byId('view-car').focus({preventScroll:true});}
+  function setCabin(inside){
+    walkaround.setCabin(inside);
+    byId('walkaround').classList.toggle('inside',inside);
+    setText('car-cabin',inside?'Exterior':'Interior');
+  }
+  function toggleCabin(){
+    if(loading||state!=='viewcar'||!world?.car.mounts?.cabin)return;
+    setCabin(!walkaround.view.cabin);
+    byId('car-cabin').focus({preventScroll:true});
+  }
+  bind('car-cabin',toggleCabin);
+  function leaveCar(){setCabin(false);menu();byId('view-car').focus({preventScroll:true});}
   bind('view-car',()=>enterPass(true));bind('car-back',leaveCar);
-  bind('orbit-left',()=>walkaround.move(-Math.PI/6,0));bind('orbit-right',()=>walkaround.move(Math.PI/6,0));
+  const turnView=dir=>walkaround.move((walkaround.view.cabin?-1:1)*dir*Math.PI/6,0);
+  bind('orbit-left',()=>turnView(-1));bind('orbit-right',()=>turnView(1));
   function begin(){startupRetryUsed=false;return enterPass(false);}
   function startActivity(id){
     closeDialog(false);
@@ -468,7 +483,7 @@
       course.night?course.start:course.splits[0]-19;
     drive.place(station);
     const p=drive.contact;p.offset=.55;drive.x=p.x+p.rx*p.offset;drive.z=p.z+p.rz*p.offset;
-    drive.steerAngle=.048;
+    drive.steerAngle=0;
   }
   async function enterPass(inspect){
     if(loading?.inspect===inspect)return;
@@ -487,6 +502,7 @@
       const alreadyParked=inspect && state==='viewcar';
       world.reset();if(!alreadyParked)drive.reset();accumulator=0;prevTime=0;
       if(inspect){
+        byId('car-cabin').hidden=!world.car.mounts?.cabin;
         if(!alreadyParked)parkCar();
         if(alreadyParked)walkaround.pending=2;else walkaround.reset();
         walkaround.render(world,drive,1/60);stateTo('viewcar');
@@ -609,24 +625,33 @@
   };
   bind('radio-btn',openRadio);
   function pauseMenu(){
-    const cam=['Chase','Low chase','Bonnet'][world.cameraMode];
+    const cam=world.cameraName;
+    const shutter=world.film.active && !world.reducedMotion;
     openDialog('pause','<p class="dialog-kicker">'+stages[stageId].name.toUpperCase()+'</p><h2 id="dialog-title">Run paused</h2>'+
       '<div class="settings-row"><span>Camera</span><button class="toggle-setting" id="camera-setting">'+cam+'</button></div>'+
+      (shutter?'<div class="settings-row"><span>Motion blur</span><button id="blur-setting" class="toggle-setting" aria-label="Motion blur" aria-pressed="'+world.motionBlur+'">'+(world.motionBlur?'ON':'OFF')+'</button></div>':'')+
       '<div class="settings-row"><button id="radio-setting" class="radio-setting" aria-haspopup="dialog"><span>Pass radio</span><strong>'+radio.track.title+' ›</strong></button><button id="music-setting" class="toggle-setting" aria-label="Music" aria-pressed="'+music+'">'+(music?'ON':'OFF')+'</button></div>'+volumeControls()+
       (activity==='delivery'?ghostSwitch():'')+'<div class="dialog-buttons"><button id="resume" class="primary">Resume run</button><button id="restart" class="secondary">Restart</button></div>'+
       '<div class="pause-links"><button id="pause-controls" class="text-link">Controls</button><button id="recover" class="text-link"'+(activity==='benchmark'?' hidden':'')+'>'+(activity==='hairpin'?'Retry hairpin':'Recover (+3 s)')+'</button><button id="to-menu" class="text-link">Main menu</button></div>');
     bind('resume',resume);bind('restart',begin);bind('pause-controls',()=>controls('pause'));bind('recover',recover);bind('to-menu',menu);bind('camera-setting',camera);
+    if(shutter)bind('blur-setting',()=>{
+      settings.motionBlur=world.motionBlur=!world.motionBlur;
+      write(settingsKey,settings);
+      byId('blur-setting').setAttribute('aria-pressed',String(world.motionBlur));
+      byId('blur-setting').textContent=world.motionBlur?'ON':'OFF';
+    });
     bindVolumes();bind('radio-setting',openRadio);bind('music-setting',()=>setMusic(!music));
     if(activity==='delivery')bindGhost();
   }
   function pause(){
-    if(state!=='racing' && state!=='countdown')return;
+    // A non-cached page can receive blur after pagehide retired the pass.
+    if(!world || (state!=='racing' && state!=='countdown'))return;
     resumeTo=state;stateTo('paused');clearInput();audio.setActive(false);pauseMenu();
   }
   const controlsData={
     keyboard:[
       ['Accelerate',['W','↑']],['Brake / reverse',['S','↓']],['Steer',['A / D','← / →']],['Handbrake',['Space']],
-      ['Change camera',['C']],['Look around in chase',['Left mouse + drag']],['Return to chase',['Release mouse']],
+      ['Change camera',['C']],['Look around in chase or cockpit',['Left mouse + drag']],['Recenter view',['Release mouse']],
       ['Next radio track',['N']],['Recover / retry hairpin',['R']],['Activities from title',['H']],['Pause',['Esc','P']]
     ],
     gamepad:[
@@ -738,7 +763,10 @@
     for(const event of drive.events.splice(0)){
       switch(event.type){
         case 'bank':if(event.points>=5)toast('Drift banked  +'+fmt(event.points));break;
-        case 'impact':cup?.impact(event.damage,drive.contact.offset);audio.event('impact');world.shake=.78;toast('Barrier contact  −'+event.damage+'% tofu');break;
+        case 'impact':
+          cup?.impact(event.damage,drive.contact.offset);
+          audio.event('impact',.4+.6*Math.min(1,event.damage/12),Math.sign(drive.contact.offset));
+          world.shake=.78;toast('Barrier contact  −'+event.damage+'% tofu');break;
         case 'recover':toast('Car recovered  +3.00 s');break;
         case 'checkpoint':{
           const i=event.sector-1,delta=activity==='delivery'?sectorDelta(drive.splitTimes,records.splits,i):null;
@@ -789,7 +817,7 @@
         selectStage(stageFor(map,i<14?course.direction<0:i===15));continue;
       }
       if(state==='viewcar'){
-        if(i===1||i===9)leaveCar();
+        if(i===1||i===9)leaveCar();else if(i===3)toggleCabin();
         else if(i===14||i===15)selectVehicle(otherCar(i===14?-1:1));
         continue;
       }
@@ -818,6 +846,7 @@
     if(code==='KeyM' && !event.repeat){toggleSound();return;}
     if(state==='viewcar'){
       if(code==='Escape'){event.preventDefault();leaveCar();}
+      else if(code==='KeyC'&&!event.repeat){event.preventDefault();toggleCabin();}
       else if(event.target.closest?.('.garage-picker') && (code==='ArrowLeft'||code==='ArrowRight')){
         event.preventDefault();const btn=Array.from(vehicleButtons).find(button=>button.dataset.vehicle===otherCar(code==='ArrowLeft'?-1:1));btn.click();btn.focus();
       }
@@ -904,25 +933,7 @@
     else if(dialog==='error')menu();else schedulePass();
   },true);
   function driveTelemetry() {
-    return {
-      rpm: drive.rpm,
-      speed: drive.kmh,
-      slip: drive.slip,
-      tireScrub: drive.tireScrub,
-      frontSlipAngle: drive.frontSlipAngle,
-      rearSlipAngle: drive.rearSlipAngle,
-      rearLock: drive.rearLock,
-      wheelspin: drive.wheelspin,
-      boost: drive.boost,
-      angle: drive.angle,
-      handbrake: drive.handbrake,
-      throttle: drive.throttle,
-      engineLoad: drive.engineLoad,
-      brake: drive.brake,
-      gear: drive.gear,
-      cameraMode: world?.cameraMode,
-      wall: world?.wallReflection(drive.contact,drive.heading)
-    };
+    return TougeAudio.driveTelemetry(drive,world);
   }
   function hud(){
     setText('clock',timeStr(drive.time));setText('speed',String(Math.round(drive.kmh)));setText('gear',drive.gear<0?'R':String(drive.gear));

@@ -23,6 +23,9 @@ mixer.wallDelay = { delayTime: parameter() };
 mixer.wallGain = { gain: parameter() };
 mixer.wallPan = { pan: parameter() };
 mixer.tireBus = { pan: parameter() };
+for (const key of ['tailPan', 'inletPan', 'frontTires', 'roadPan', 'gravelPan', 'waterPan']) {
+  mixer[key] = { pan: parameter() };
+}
 mixer.active = true;
 for (const file of fs.readdirSync(path.join(dist, 'assets/sfx'))) {
   const name = path.basename(file, '.wav');
@@ -76,6 +79,21 @@ assert(Math.abs(mixer.loops.get('engine-drive').source.playbackRate.value - 4420
 assert(squealDb() > -23, 'callers with only body slip must still get tire audio');
 drive({ speed: 0, slip: 1, tireScrub: 1, angle: 0.5, handbrake: true });
 assert.equal(gain('tire-squeal'), 0, 'stationary tires must stay quiet');
+drive({ speed: 0, gravel: -1, waterRight: 1 });
+for (const layer of ['road-air', 'road-roll', 'road-water', 'road-gravel']) assert.equal(gain(layer), 0);
+drive({ speed: 26 });
+assert(gain('road-roll') > .05 && gain('road-air') === 0, 'tread precedes wind');
+drive({ speed: 115, gravel: -1 });
+assert(gain('road-gravel') > .4 && mixer.gravelPan.pan.value < -.5 && gain('road-air') > .08);
+drive({ speed: 115, waterRight: 1 }, 1);
+const splash = gain('road-water');
+drive({ speed: 115, waterRight: 1 });
+assert(splash > gain('road-water') * 1.6 && mixer.waterPan.pan.value > .6, 'puddle entry and direction');
+drive({ speed: 115, waterRight: 1, viewAngle: Math.PI });
+assert(mixer.waterPan.pan.value < -.6, 'a head-on camera hears the other side');
+drive({ speed: 66, viewAngle: Math.PI / 2 });
+assert(mixer.tailPan.pan.value < -.3 && mixer.inletPan.pan.value > .3);
+assert.equal(gain('road-water') + gain('road-gravel'), 0);
 
 drive({ rpm: 1020, speed: 0, throttle: 0, engineLoad: 0 });
 assert(gain('engine-idle') > 0.2 && gain('engine-low') === 0);
@@ -94,6 +112,11 @@ assert(gain('engine-high') < tail && gain('engine-intake') > 1.4 * intake,
   'the bonnet hears more induction and low chase hears more tailpipe');
 assert(mixer.motorBody.gain.value > 2 && mixer.intakeFilter.frequency.value < outsideCutoff,
   'the closer bonnet perspective should carry more low-mid body');
+const bonnetIntake = mixer.intakeFilter.frequency.value, bonnetWind = gain('road-air');
+drive({ rpm: 6200, throttle: 1, engineLoad: 1, cameraMode: 3 });
+assert(mixer.intakeFilter.frequency.value < bonnetIntake && gain('road-air') < .6 * bonnetWind &&
+  gain('engine-high') > .6 * tail && gain('engine-intake') > intake,
+  'the cockpit softens wind and intake highs while keeping engine load audible');
 drive({ rpm: 4700, wall: { side: -1, distance: 5, amount: 1 } });
 const nearDelay = mixer.wallDelay.delayTime.value, nearGain = mixer.wallGain.gain.value;
 assert(mixer.wallPan.pan.value < -0.5 && nearDelay > 0 && nearGain > 0.07);
@@ -155,6 +178,17 @@ const flat={
   nearest(x,z){return {...this.sample(-z),offset:x};}
 };
 const car=new TougeDrive(flat),dt=1/120;
+const neutral = TougeAudio.driveTelemetry(car);
+assert.equal(neutral.gravel, 0);
+assert.equal(neutral.viewAngle, 0);
+assert.equal(neutral.wall, null);
+const roadside = { ...car, course: {half:4.85}, contact: {...car.contact, offset:3.98}, heading:.45 };
+const edge = TougeAudio.driveTelemetry(roadside, {spray:{contactWater:[.2,.8]},orbitHeading:-.45});
+assert(edge.gravel > .9 && edge.viewAngle === .90 && edge.waterLeft === .2 && edge.waterRight === .8,
+  'an angled car can put a wheel on gravel while the centre is still in its lane');
+roadside.heading = -.45;
+roadside.contact.offset = -3.98;
+assert(TougeAudio.driveTelemetry(roadside, {}).gravel < -.9);
 function runFor(person,seconds,throttle) {
   const events=[];
   for(let i=0;i<Math.round(seconds/dt);i++){
@@ -195,6 +229,24 @@ for(const cue of ['blowoff','afterfire']){
   audio.buffers.set(cue,cue);audio.event(cue,.75);audio.event(cue,.66);
 }
 assert.deepEqual(starts,['blowoff','blowoff','afterfire','afterfire'],'the mixer must honor each physics event in a catch-up frame');
+for(let i=0;i<32;i++) audio.event('afterfire',.65);
+assert.equal(audio.playingCues.size,8,'an extreme burst cannot create unlimited one-shot nodes');
+function release(gear, load, shifting) {
+  const bank = new TougeAudio();
+  bank.active = true;
+  bank.update({gear, throttle:load, engineLoad:load, boost:load, rpm:7150});
+  bank.context = {...audio.context, currentTime: 2};
+  bank.buffers.set('shift', 'select');
+  bank.buffers.set('afterfire', 'pop');
+  if (shifting) bank.event('shift');
+  bank.context.currentTime += .05;
+  bank.event('afterfire', .90);
+  return [...bank.playingCues].map(voice => voice.gain.gain.value);
+}
+const firstShift = release(1,1,true), thirdShift = release(3,1,true);
+assert(firstShift[0] > thirdShift[0] && firstShift[0] > release(1,.2,true)[0]);
+assert(firstShift[1] > thirdShift[1] && firstShift[1] < .60 * release(1,1,false)[0],
+  'a full lift has a stronger exhaust report than a short shift cut');
 // Restoring a parked turbo car and then choosing the original must clear the
 // plenum, pending lift and RPM. The stock car can shift and engine brake on
 // the same inputs without ever sending a turbo or flame event.
@@ -219,6 +271,18 @@ for(const stem of ['idle','low','drive','high','coast','intake']){
 }
 car.setVehicle('neo86');assert.equal(car.rpm,1050);
 assert(runFor(car,8,1).some(e=>e.type==='blowoff'));
+// A perfectly repeated waveform reads like a stuck oscillator during a
+// long pull. Consecutive 720-degree cycles should have some variation.
+for (const prefix of ['engine', 'trueno', ...Object.keys(TougeRivals.cars)]) {
+  const samples = pcmSamples(prefix + '-drive');
+  const cycle = Math.round(32000 * 120 / 3600);
+  let cross = 0, power = 0;
+  for (let i = cycle; i < samples.length; i++) {
+    cross += samples[i] * samples[i - cycle];
+    power += samples[i] ** 2;
+  }
+  assert(cross / power < .96, prefix + ' needs cycle variation under steady load');
+}
 for(const id of Object.keys(TougeRivals.cars)){
   stockAudio.setVehicle(id);
   for(const layer of ['idle','low','drive','high','coast','intake']){

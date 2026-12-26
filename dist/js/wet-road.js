@@ -127,6 +127,7 @@
         wetProjection: { value: new T.Matrix4() },
         wetPlane: { value: new T.Vector4(0, 1, 0, 0) },
         wetStation: { value: 0 },
+        wetHalfWidth: { value: this.pavedHalfWidth },
         wetTexel: { value: new T.Vector2(1 / 16, 1 / 16) },
         wetReady: { value: 0 },
         wetDrainage: { value: drainageMap() }
@@ -215,6 +216,7 @@
           varying vec3 roadWorld;
           uniform sampler2D wetDrainage;
           uniform sampler2D wetScene;
+          uniform float wetHalfWidth;
           uniform mat4 wetProjection;
           uniform vec4 wetPlane;
           uniform float wetStation;
@@ -235,7 +237,7 @@
           float across = abs(roadMetres.x);
           float trackDistance = abs(abs(across-tire.x+(runoff.b-.5)*tire.y)-tire.z);
           float wheelTrack = 1.0 - smoothstep(${waterPattern.tireBand},trackDistance);
-          float verge = smoothstep(${waterPattern.verge},across);
+          float verge = smoothstep(${waterPattern.verge},across + 4.85-wetHalfWidth);
           float erosion = texture2D(wetDrainage,roadWorld.xz*cutUV.x+cutUV.yz).g;
           float basinHeight = dot(vec4(basin.r,runoff.r,basin.g-.5,erosion-.5),weights);
           float water = smoothstep(.412,.675,basinHeight-wheelTrack*.115+verge*.045);
@@ -257,7 +259,7 @@
             * min(1.,.034/jointWidth) * smoothstep(0.,.19,alongPatch)
             * (1.-smoothstep(patchLength-.23,patchLength,alongPatch));
           diffuseColor.rgb *= 1.-joint*.55;
-          float looseGravel = smoothstep(4.62,4.85,across+(runoff.g-.5)*.18);
+          float looseGravel = smoothstep(wetHalfWidth-.23,wetHalfWidth,across+(runoff.g-.5)*.18);
           diffuseColor.rgb = mix(diffuseColor.rgb,diffuseColor.rgb*1.32+vec3(.013,.010,.006),
             looseGravel*(.37+.51*basin.g));
 
@@ -266,7 +268,7 @@
           float aa = max(.005,fwidth(roadMetres.x)*.72);
           float edgeNoise = (basin.g-.5)*.012;
           float centre = 1.-smoothstep(.067-aa,.067+aa,abs(roadMetres.x+edgeNoise));
-          float sideline = 1.-smoothstep(.056-aa,.056+aa,abs(across-4.52+edgeNoise));
+          float sideline = 1.-smoothstep(.056-aa,.056+aa,abs(across-wetHalfWidth+.33+edgeNoise));
           float chips = smoothstep(.146,.213,stoneLuma + (basin.g-.5)*.059);
           float paint = max(centre,sideline)*mix(.24,.96,chips);
           vec3 paintColor = mix(vec3(.56,.59,.54),vec3(.58,.29,.045),centre);
@@ -298,10 +300,13 @@
               + texture2D(wetScene,sampleUV+vec2(0.,spread.y*1.55)).rgb
               + texture2D(wetScene,sampleUV-vec2(0.,spread.y*1.55)).rgb)*.15;
             float incidence = clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-            float fresnel = .026 + .974 * pow(1.-incidence,4.5);
+            // Same air/water boundary as Lake Yamanaka, n = 1.333. The
+            // reflected scene replaces the sky lobe over filmed asphalt.
+            // Leave the direct light glints from the sun and headlights.
+            float fresnel = .0204 + .9796 * pow(1.-incidence,5.);
             float covered = localCoverage * inFrame;
-            outgoingLight = mix(outgoingLight-reflectedLight.indirectSpecular*covered*.74,
-              reflected, covered*fresnel*.92);
+            vec3 wetLight = reflectedLight.directSpecular + mix(totalDiffuse,reflected,fresnel);
+            outgoingLight = mix(outgoingLight,wetLight,covered);
           }
           #include <opaque_fragment>
         `);
@@ -315,6 +320,7 @@
 
     setCourse(course) {
       this.course=course;
+      this.uniforms.wetHalfWidth.value=this.pavedHalfWidth=course.half;
       this.gravelStation=-Infinity;this.uniforms.wetReady.value=0;this.elapsed=1;
       this.poolStation=-Infinity;
     }
@@ -331,7 +337,7 @@
       sampleDrainage(field,x*e[0]+e[1],z*e[0]+e[2],cut);
       const trackDistance = Math.abs(Math.abs(across-p.tire[0]+(run.z-.5)*p.tire[1])-p.tire[2]);
       const wheelTrack = 1-T.MathUtils.smoothstep(trackDistance,p.tireBand[0],p.tireBand[1]);
-      const verge = T.MathUtils.smoothstep(across,p.verge[0],p.verge[1]);
+      const verge = T.MathUtils.smoothstep(across+4.85-this.pavedHalfWidth,p.verge[0],p.verge[1]);
       const w = p.weights, height = bed.x*w[0]+run.x*w[1]+(bed.y-.5)*w[2]+(cut.y-.5)*w[3];
       return T.MathUtils.smoothstep(height-wheelTrack*p.trackDrain+verge*p.edgeFill,p.pool[0],p.pool[1]);
     }
@@ -371,6 +377,7 @@
       this.pavedHalfWidth = course.half;
       const shape = new T.IcosahedronGeometry(1,0);
       const mineral = new T.MeshStandardMaterial({roughness:.88,flatShading:true,envMapIntensity:.48});
+      TougeFinish.surface(mineral,'roadside-concrete',.51,.64,1.31);
       const placed = new T.Object3D(), tone = new T.Color();
       const basalt = new T.Color(0x514e4b), quartz = new T.Color(0x9a9284);
       let seed = 0x7a6c621;

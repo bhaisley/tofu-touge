@@ -137,7 +137,7 @@
     const {parts}=yield* catalogue.steps(car);
     for(const {mesh} of parts)if(mesh.material.isMeshStandardMaterial)patchMaterial(mesh.material);
     const filename=id+'-occlusion.webp';
-    const url=window.TougeArtURLs?.[filename]||'assets/art/'+filename;
+    const url=window.TougeArtURLs?.[filename]||'assets/art/'+filename+'?v=0.8.0';
     return new Promise(resolve=>{
       new T.ImageLoader().load(url,image=>{
         try{resolve(attach(image,parts));}catch{resolve(0);}

@@ -49,6 +49,8 @@
   const archSpec=z=>({z,r:z<0?.357:.352,h:z<0?.352:.351,top:z<0?.082:.093});
   const arches=[archSpec(frontAxle),archSpec(rearAxle)];
   const floorY=.146;
+  const apronFloor=z=>floorY+.072*smooth(1.695,2.025,z)-.020*(1-smooth(-1.72,-1.675,z));
+  const tailTuck=y=>.072*(1-smooth(.160,.354,y));
   const glassHeader=a=>.810+.049*a*a;
   // The mounted pane sweeps aft at the center. Its broad lower span meets
   // the deck at nearly one height before turning up into the short corners.
@@ -81,25 +83,30 @@
       // The white shell stops inside the black trim. This overlap keeps the
       // discretised sheet-metal cut from peeking out behind the curved lip.
       if(d<=opening) return radius+(arch.h+.018)*Math.sqrt(Math.max(0,1-(d/opening)**2));
-      if(d<opening+.024) return mix(radius,floorY,(d-opening)/.024);
+      if(d<opening+.024) return mix(radius,apronFloor(z),(d-opening)/.024);
     }
-    return floorY;
+    return apronFloor(z);
   }
 
   function coachwork(api) {
     const {profile}=api;
     const extent=(z,from,to,fade)=>smooth(from,from+fade,z)*(1-smooth(to-fade,to,z));
-    const shoulderRound=z=>extent(z,profile.frontZ,profile.rearZ,.205);
+    const shoulderRound=z=>mix(.42,1,smooth(profile.frontZ,profile.frontZ+.205,z))*
+      (1-smooth(profile.rearZ-.205,profile.rearZ,z));
     const rollWidth=z=>shoulderRound(z)*(.047+.012*bell((z-rearAxle)/.49));
     const rollHeight=z=>shoulderRound(z)*(.048+.012*bell((z-frontAxle)/.42));
     const outerU=z=>1-rollWidth(z)/profile.halfWidth(z);
     function outer(s,z,y,offset=0) {
       const p=profile.sideAt(s,z,y,offset), shoulder=profile.shoulderY(z);
+      p[2]-=tailTuck(y)*smooth(1.695,profile.rearZ,z);
       const taper=extent(z,profile.frontZ,profile.rearZ,.23)*smooth(.37,.48,y)*(1-smooth(shoulder-.050,shoulder,y));
       const door=extent(z,-.99,.93,.27);
-      const shoulderBlade=.022*bell((y-(.666+.030*Math.sin((z+.38)*2)))/.093);
-      const pinch=-.035*door*bell((y-(.565+.040*z))/.085);
-      p[0]+=s*taper*(shoulderBlade+pinch);
+      // Flatten the door stamping between the haunches. Its pull sits over
+      // a shallow drawn cup, with a small flat at each mounting boss.
+      const shoulderBlade=mix(.022,.009,door)*bell((y-(.666+.030*Math.sin((z+.38)*2)))/mix(.093,.114,door));
+      const pinch=-.0065*door*bell((y-(.565+.040*z))/.11);
+      const recess=.011*bell((y-.689)/.037)*bell((z-.406)/.052);
+      p[0]+=s*taper*(shoulderBlade+pinch-recess);
       // The combination lamp wraps into a shallow seat behind the rear wheel.
       p[0]-=s*.010*smooth(1.845,1.910,z)*smooth(.626,.681,y)*(1-smooth(.820,.855,y));
       const ry=rollHeight(z);
@@ -226,12 +233,12 @@
       p[0]-=s*recess;
       return p;
     }
-    return {outer,deck,outerU,foot,footU,widthAt,canopy,cabinSide,rearLid};
+    return {outer,deck,outerU,rollHeight,foot,footU,widthAt,canopy,cabinSide,rearLid};
   }
 
   function sheetMetal(api,body) {
     const {b,profile,tube}=api,{outer,deck,outerU,footU}=body;
-    const zBreaks=[profile.frontZ,profile.rearZ];
+    const zBreaks=[profile.frontZ,frontCab,backCab,profile.rearZ],bonnetStations=[profile.frontZ];
     for (const a of arches){
       const cut=a.r+.016;
       zBreaks.push(a.z-cut-.024,a.z-cut,a.z,a.z+cut,a.z+cut+.024);
@@ -241,22 +248,28 @@
       [floorY,.162,'trim',0x22252a],[.162,pandaTrim.valanceTop,'paint',pandaTrim.black],
       [pandaTrim.valanceTop,pandaTrim.beltBottom,'paint',white],
       [pandaTrim.beltBottom,pandaTrim.beltTop,'paint',pandaTrim.belt],
-      [pandaTrim.beltTop,.603,'paint',white],[.603,'lip','paint',white],['lip','deck','paint',white]
+      [pandaTrim.beltTop,'lip','paint',white],['lip','deck','paint',white]
     ];
     for(const s of [-1,1]){
       for(let i=1;i<zBreaks.length;i++){
         const a=zBreaks[i-1],c=zBreaks[i],length=c-a;
         const nu=Math.max(2,Math.ceil(length/.029));
+        if(s===-1&&c<=frontCab){
+          for(let j=1;j<=nu;j++)bonnetStations.push(mix(a,c,j/nu));
+        }
         for(const [lower,upper,baseFinish,baseColor] of bands){
           const frontApron=c<=frontAxle&&upper===pandaTrim.valanceTop;
           const finish=frontApron?'satin':baseFinish;
           const color=frontApron?0x24272a:baseColor;
           const boundary=(key,z)=>{
             if(key==='deck')return profile.shoulderY(z);
-            if(key==='lip')return Math.max(.604,profile.shoulderY(z)-.047);
+            if(key==='lip')return profile.shoulderY(z)-body.rollHeight(z);
+            if(key<=.162)return apronFloor(z)+(key-floorY);
             return Math.min(profile.shoulderY(z),key);
           };
-          b.patch(finish,nu,upper==='deck'?13:upper==='lip'?7:4,(u,v)=>{
+          // The narrow colour bands share their exact boundary rows.
+          const rows=upper==='deck'?10:upper==='lip'?14:upper===pandaTrim.valanceTop?4:2;
+          b.patch(finish,nu,rows,(u,v)=>{
             const z=mix(a,c,u),cut=cutHeight(z);
             const lo=Math.max(cut,boundary(lower,z)),hi=Math.max(lo,boundary(upper,z));
             return outer(s,z,mix(lo,hi,upper==='deck'?Math.sin(v*pi*.5):v));
@@ -270,23 +283,41 @@
         },up,white);
       }
     }
-    const bonnets=(z,u)=>deck(z,(u*2-1)*outerU(z));
-    b.patch('paint',36,38,(u,v)=>bonnets(mix(profile.frontZ,frontCab,v),u),up,white);
+    // Match the bonnet edge to the grille, each lamp bucket and both
+    // rounded wings. Relax the column spacing behind the hinges.
+    const headX=.636,headHalf=.121,inner=headX-headHalf,outerLamp=headX+headHalf;
+    const tip=profile.halfWidth(profile.frontZ)*outerU(profile.frontZ);
+    const halfGrille=14,pod=7,cheek=8,half=halfGrille+pod+cheek;
+    b.patch('paint',2*half,bonnetStations.length-1,(u,v)=>{
+      const z=bonnetStations[Math.round(v*(bonnetStations.length-1))],a=2*u-1,k=Math.abs(a)*half;
+      const x=k<=halfGrille?inner*k/halfGrille:k<=halfGrille+pod?
+        mix(inner,outerLamp,(k-halfGrille)/pod):mix(outerLamp,tip,(k-halfGrille-pod)/cheek);
+      return deck(z,Math.sign(a)*mix(x/tip,Math.abs(a),smooth(profile.frontZ,-1.465,z))*outerU(z));
+    },up,white);
     // The fascia continues this same deck from the backlight through the ducktail.
-    api.rearDeck={start:backCab,deck,footU,outerU,lid:body.rearLid};
+    api.rearDeck={start:backCab,deck,footU,outerU,lid:body.rearLid,tailTuck};
+    // The bonnet shutline ends against the inboard corner of each lid.
+    const hingeZ=-1.775;
+    api.frontDeck={deck,outer,tip,hingeZ,headX,headHalf,cheek,grille:2*halfGrille,
+      lip:profile.shoulderY(profile.frontZ)-body.rollHeight(profile.frontZ)};
     const seam=(s,z)=>{
-      const frac=mix(.59,.758,smooth(profile.frontZ,frontCab,z));
+      const frac=mix(inner/profile.halfWidth(hingeZ),.758,smooth(hingeZ,frontCab,z));
       const p=deck(z,s*frac);p[1]+=.0014;return p;
     };
     for(const s of [-1,1]){
       const points=[];
-      for(let i=0;i<=28;i++)points.push(seam(s,mix(profile.frontZ+.012,frontCab+.002,i/28)));
+      for(let i=0;i<=28;i++)points.push(seam(s,mix(hingeZ,frontCab+.002,i/28)));
       tube(b,'rubber',points,.0027,0x323735,6);
     }
     const aftEdge=[];
-    for(let i=0;i<=32;i++){const p=deck(frontCab-.003,mix(-.752,.752,i/32));p[1]+=.001;aftEdge.push(p);}
+    for(let i=0;i<=32;i++){const p=deck(frontCab-.003,mix(-.758,.758,i/32));p[1]+=.001;aftEdge.push(p);}
     tube(b,'rubber',aftEdge,.0026,0x2b322e,6);
-    b.patch('interior',5,12,(u,v)=>[mix(-.66,.66,u),.153,mix(profile.frontZ+.04,profile.rearZ-.05,v)],down,0x222522);
+    // Pull the floor back to the inside of each front wheelhouse.
+    b.patch('interior',2,20,(u,v)=>{
+      const z=mix(profile.frontZ+.04,profile.rearZ-.10,v);
+      const width=mix(.587,.66,smooth(.36,.55,Math.abs(z-frontAxle)));
+      return [(2*u-1)*width,.153,z];
+    },down,0x222522);
   }
 
   function wheelArch(api,body,s,arch) {
@@ -294,34 +325,63 @@
     const arcPoint=(u,radial)=>{
       const angle=u*pi,cs=Math.cos(angle),sn=Math.sin(angle);
       const a=arch.r+radial*.100,z=arch.z+a*cs;
-      const y=Math.min(profile.shoulderY(z)-.009,radius+sn*(arch.h+radial*arch.top));
+      const crown=radius+sn*(arch.h+radial*arch.top),limit=profile.shoulderY(z)-.008;
+      const y=Math.min(limit,crown)-Math.max(0,.019-Math.abs(crown-limit))**2/.076;
       const base=outer(s,z,y);
       // Rolled lip, near-vertical outer crown, then a shallow return against the wing.
       const bulge=(arch.z<0?.084:.092)*(1-.98*smooth(0,1,radial));
       const edge=.002+.008*bell((radial-.13)/.23);
       return [base[0]+s*(bulge+edge),y,z];
     };
-    const outward=(u)=>[s,.35*Math.sin(u*pi),.28*Math.cos(u*pi)];
-    b.patch('flareGloss',64,9,(u,v)=>arcPoint(u,v),outward,flare);
+    const outward=u=>[s,.35*Math.sin(u*pi),.28*Math.cos(u*pi)];
+    // Split at constant heights, so the panda keyline runs around the
+    // curved ends of both overfenders all the way to the opening.
+    const atHeight=(height,v)=>Math.asin((height-radius)/(arch.h+v*arch.top))/pi;
+    const crest=v=>atHeight(pandaTrim.beltTop,v);
+    const edgeHeights=[radius,pandaTrim.valanceTop,pandaTrim.beltBottom,pandaTrim.beltTop];
+    const span=44,steps=4,legSteps=(edgeHeights.length-1)*steps,total=span+2*legSteps;
+    b.patch('flareGloss',span,9,(u,v)=>arcPoint(mix(crest(v),1-crest(v),u),v),
+      u=>outward(mix(.15,.85,u)),flare);
+    for(const end of [0,1]){
+      for(let i=0;i<edgeHeights.length-1;i++){
+        const stripe=i===1;
+        b.patch(stripe?'paint':'flareGloss',steps,9,(u,v)=>{
+          const t=atHeight(mix(edgeHeights[i],edgeHeights[i+1],u),v);
+          return arcPoint(end?1-t:t,v);
+        },outward(end),stripe?white:flare);
+      }
+    }
+    // Use identical stations on the turned edge and the liner. Uniform
+    // angles would leave fine cracks along the nonuniform colour breaks.
+    const edgeAngle=u=>{
+      const i=Math.min(u,1-u)*total;
+      if(i>=legSteps)return mix(crest(0),1-crest(0),(total*u-legSteps)/span);
+      const row=Math.floor(i/steps),t=atHeight(mix(edgeHeights[row],edgeHeights[row+1],i/steps-row),0);
+      return u>.5?1-t:t;
+    };
     function lip(u,v) {
-      const angle=u*pi,p=arcPoint(u,0);
+      const t=edgeAngle(u),angle=t*pi,p=arcPoint(t,0);
       const inward=.011*v;p[0]-=s*inward;p[1]-=.0035*v*Math.sin(angle);p[2]-=.0035*v*Math.cos(angle);
       return p;
     }
-    b.patch('flareGloss',58,2,lip,(u)=>[s*.3,-Math.sin(pi*u),-Math.cos(pi*u)],0x202225);
+    b.patch('flareGloss',total,1,lip,u=>[s*.3,-Math.sin(pi*u),-Math.cos(pi*u)],0x202225);
     const joint=[];
     for(let i=0;i<=13;i++){
       const t=i/13,u=arch.z<0?.775+.021*t:.246-.020*t;
       const p=arcPoint(u,t);p[0]+=s*.0008;joint.push(p);
     }
     api.tube(b,'rubber',joint,.0012,0x1b1d1c,6);
-    b.patch('rubber',42,4,(u,v)=>{
-      const angle=pi*u,p=lip(u,1);p[0]=mix(p[0],s*.670,v);
-      p[1]+=.007*Math.sin(pi*v)*Math.sin(angle);p[2]+=.007*Math.sin(pi*v)*Math.cos(angle);
+    // The front liner has a deeper inboard face and extra radial relief
+    // for the swept tyre shoulder under combined lock, dive and roll.
+    const inner=arch.z<0?.588:.670,relief=arch.z<0?.019:.011;
+    b.patch('rubber',total,6,(u,v)=>{
+      const angle=pi*edgeAngle(u),p=lip(u,1);p[0]=mix(p[0],s*inner,v);
+      p[1]+=relief*Math.sin(pi*v)*Math.sin(angle);p[2]+=relief*Math.sin(pi*v)*Math.cos(angle);
       return p;
     },(u)=>[0,-Math.sin(pi*u),-Math.cos(pi*u)],0x26292b);
-    b.patch('interior',38,2,(u,v)=>{
-      const t=pi*u;return [s*.669,radius+arch.h*v*Math.sin(t),arch.z+arch.r*v*Math.cos(t)];
+    b.patch('interior',total,1,(u,v)=>{
+      const t=pi*edgeAngle(u);
+      return [s*inner,mix(.139,radius+(arch.h-.0035)*Math.sin(t),v),arch.z+(arch.r-.0035)*Math.cos(t)];
     },[s,0,0],0x25282a);
     for(const end of [0,1]){
       const dir=end? -1:1;
@@ -329,18 +389,23 @@
       const leg=(radial,height)=>{
         const top=arcPoint(end,radial),ease=smooth(0,.99,height);
         const z0=arch.z+dir*(arch.r+.025+(bumperEnd?.046:.086)*radial);
-        const y0=bumperEnd?.147+.035*radial:.126+.051*radial;
+        const y0=bumperEnd?apronFloor(z0)+.001+.021*radial:.122+.032*radial;
         const z=mix(z0,top[2],height),y=mix(y0,radius,height);
         const base=outer(s,z,y),rise=s*(top[0]-outer(s,top[2],radius)[0]);
         // Front and tail ends feather into the bumper. The two inside ends
         // turn inward onto the skirt flange as the tyre opening reaches the sill.
-        const toe=(bumperEnd?.018:.057)*(1-smooth(0,1,radial))+.002;
+        const toe=(bumperEnd?.042:.080)*(1-smooth(0,1,radial))+.002;
         base[0]+=s*mix(toe,rise,ease);
         return base;
       };
       b.patch('flareGloss',12,10,leg,[s,0,0],flare);
-      b.patch('rubber',6,9,(u,v)=>{
-        const p=leg(0,v);p[0]=mix(p[0],s*.670,u);return p;
+      b.patch('flareGloss',7,1,(u,v)=>{
+        const p=leg(0,u);p[0]-=s*.011*u*v;p[2]-=dir*.0035*u*v;return p;
+      },[s*.3,0,-dir],flare);
+      b.patch('rubber',6,7,(u,v)=>{
+        const p=leg(0,v);
+        p[0]=mix(p[0]-s*.011*v,s*inner,u);
+        p[2]+=dir*v*(relief*Math.sin(pi*u)-.0035);return p;
       },[0,0,-dir],0x222428);
       b.patch('flareGloss',9,3,(u,v)=>{
         const p=leg(u,0);p[0]-=s*.027*v;p[1]-=.003*Math.sin(pi*v);return p;
@@ -357,23 +422,25 @@
     for(const s of [-1,1]){
       for(const arch of arches)wheelArch(api,body,s,arch);
       const skirt=(z,k)=>{
-        const ends=smooth(.40,.95,Math.abs(z)),sx=Math.abs(outer(s,z,.18)[0]);
-        const ys=[.239+ends*.049,.191+ends*.016,.153,.138,.113,.119];
-        // Fit the top flange to the actual quarter skin at its rising height.
-        // The lower extrusion is referenced to the straight rocker underneath.
-        const mount=Math.abs(outer(s,z,ys[0])[0])+.0012;
-        const xs=[mount,sx+.018,sx+.034+ends*.017,sx+.057+ends*.035,sx+.055+ends*.034,sx-.031];
+        const ends=smooth(.42,.94,Math.abs(z)),sx=Math.abs(outer(s,z,.18)[0]);
+        const ys=[.235+ends*.047,.195+ends*.018,.172+.006*ends,.150,.135,.129,.106,.104,.116];
+        const mount=Math.abs(outer(s,z,ys[0])[0])+.0012,rise=ends*.029;
+        const xs=[mount,sx+.012,sx+.015,sx+.027+rise*.25,sx+.054+rise,sx+.059+rise,
+          sx+.057+rise,sx+.047+rise,sx-.031];
         return [s*xs[k],ys[k],z];
       };
-      const from=frontAxle+arches[0].r+.019,to=rearAxle-arches[1].r-.019;
-      for(let k=0;k<5;k++){
-        b.patch(k<4?'flareGloss':'trim',31,2,(u,v)=>{
+      const from=frontAxle+arches[0].r+.023,to=rearAxle-arches[1].r-.023;
+      for(let k=0;k<8;k++){
+        b.patch(k<6?'flareGloss':'trim',32,1,(u,v)=>{
           const z=mix(from,to,u),a=skirt(z,k),c=skirt(z,k+1);
           return a.map((x,i)=>mix(x,c[i],v));
-        },k===4?down:[s,k<3?.45:0,0],k===4?0x202328:0x272b32);
+        },k>5?down:[s,k<5?.45:0,0],k>5?0x202328:0x191d20);
       }
-      b.face('flareGloss',Array.from({length:6},(_,i)=>skirt(from,i)),forward,0x25272a);
-      b.face('flareGloss',Array.from({length:6},(_,i)=>skirt(to,i)),back,0x25272a);
+      for(const z of [from,to]){
+        const normal=z===from?forward:back;
+        // Return the sill onto the lower arch at each end.
+        for(let k=0;k<7;k++)b.face('flareGloss',[skirt(z,8),skirt(z,k),skirt(z,k+1)],normal,flare);
+      }
       const rockerInk=atlasUV('rockerBadge');
       b.patch('marks',8,3,(u,v)=>{
         const z=mix(.536,.702,s>0?1-u:u),a=skirt(z,0),c=skirt(z,1);
@@ -388,11 +455,12 @@
       const outline=[[-.680,profile.shoulderY(-.68)],[-.691,.660],[-.689,.419],[-.673,.283],[-.648,.239],[-.618,.218],[-.56,.205],
         [.41,.205],[.465,.216],[.502,.245],[.540,.311],[.579,.437],[.598,.587],[.600,.720],[.590,profile.shoulderY(.590)]];
       for(let i=1;i<outline.length;i++){
-        const [za,ya]=outline[i-1],[zb,yb]=outline[i],shoulder=i===outline.length-1;
+        const [za,ya]=outline[i-1],[zb,yb]=outline[i],shoulder=i===1||i===outline.length-1;
         const n=shoulder?18:Math.max(2,Math.ceil(Math.hypot(zb-za,yb-ya)/.024));
         for(let j=1;j<=n;j++){
-          const t=shoulder?1-(1-j/n)**2:j/n,p=outer(s,mix(za,zb,t),mix(ya,yb,t),.0026);
-          if(shoulder)p[1]+=.0012*t;
+          const t=shoulder?(i===1?(j/n)**2:1-(1-j/n)**2):j/n;
+          const p=outer(s,mix(za,zb,t),mix(ya,yb,t),.0022);
+          if(shoulder)p[1]+=.0012*(i===1?1-t:t);
           path.push(p);
         }
       }
@@ -404,22 +472,26 @@
         const p=cabinSide(s,z,lane*v,-.0013);p[1]+=.0007;path.push(p);
       }
       tube(b,'rubber',path,.0020,0x3b3e3c,6);
-      // A shallow body-coloured pocket and a separate bridge make a real finger recess.
-      const handleZ=.405,hy=.665;
-      b.patch('paint',26,10,(u,v)=>{
-        const disc=Math.sqrt(Math.max(0,1-(2*u-1)**2)),z=handleZ+(u-.5)*.189;
-        const y=hy-.010+(v-.5)*.039*disc;
-        return outer(s,z,y,.0018+.002*disc*(1-v));
-      },[s,0,0],0xb3bab6);
+      // The bridge spans a shallow cup stamped into the door. Leave the
+      // middle free of the skin and split off the fixed rear lock cover.
+      const handleZ=.405,hy=.697;
       const pull=(u,v)=>{
-        const z=handleZ+(u-.5)*.165,d=.42+.58*Math.sin(pi*u);
-        const t=2*pi*v,y=hy+.012*d*Math.sin(t),back=.004+.014*Math.sin(pi*u);
-        return outer(s,z,y,back+.008*d*Math.cos(t));
+        const z=handleZ+(u-.5)*.214,cap=smooth(.0,.115,u)*(1-smooth(.89,1,u));
+        const t=2*pi*v,y=hy+(.011+.005*cap)*Math.sin(t);
+        const depth=.006+.020*Math.sin(pi*u)+.010*cap*Math.cos(t);
+        const p=outer(s,z,y,depth);
+        p[0]+=s*.010*bell((z-.406)/.052);
+        return p;
       };
-      b.patch('paint',21,12,pull,(u,v)=>[s*Math.cos(v*2*pi),Math.sin(v*2*pi),0],white);
+      const normal=(u,v)=>[s*Math.cos(v*2*pi),Math.sin(v*2*pi),0];
+      b.patch('paint',22,12,pull,normal,white);
+      b.patch('rubber',1,12,(u,v)=>{
+        const p=pull(.772+.014*u,v);
+        p[0]+=s*.0007*Math.cos(2*pi*v);p[1]+=.0007*Math.sin(2*pi*v);return p;
+      },normal,0x5a5e5e);
       for(const end of [0,1]){
-        const outline=[];for(let j=0;j<12;j++)outline.push(pull(end,j/12));
-        b.face('paint',outline,[0,0,end?1:-1],white);
+        const rim=[];for(let j=0;j<12;j++)rim.push(pull(end,j/12));
+        b.face('paint',rim,[0,0,end?1:-1],white);
       }
       // The bumper shutline meets the short wraparound NEO combination lamp.
       const joint=[];
@@ -433,8 +505,12 @@
         b.patch('marks',24,3,(u,v)=>outer(s,mix(.375,-.586,u),mix(.232,.352,v),.0028),[s,0,0],
           0xffffff,(u,v)=>stickerUV(uv,u,v));
         const cap=[];
-        for(let i=0;i<=28;i++){
-          const angle=2*pi*i/28;cap.push(outer(s,1.57+.077*Math.cos(angle),.690+.071*Math.sin(angle),.0018));
+        // On the wide quarter the filler flap's lower edge clears the
+        // overfender. Match its short tangent rather than hiding an arc.
+        for(let i=0;i<=40;i++){
+          const angle=2*pi*i/40,z=1.582+.084*Math.cos(angle),y=.740+.080*Math.sin(angle);
+          const arch=arches[1],shoulder=radius+(arch.h+arch.top)*Math.sqrt(1-((z-rearAxle)/(arch.r+.100))**2);
+          cap.push(outer(s,z,Math.max(y,shoulder+.005),.0018));
         }
         tube(b,'rubber',cap,.0019,0x424942,6);
       }
@@ -594,17 +670,17 @@
           const low=foot(s,z)[1],h=Math.max(.010,cabinSide(s,z,.5)[1]-low)*2;
           const lo=clamp((sillGlass(z)-low)/h,.035,.90);
           const hi=clamp((headGlass(z)-low)/h,lo,.978);
-          const inset=Math.min(.5*(hi-lo),.008/h);
+          const inset=Math.min(.5*(hi-lo),.012/h);
           limits.set(z,[0,lo,lo+inset,hi-inset,hi,1]);
         }
         return limits.get(z)[edge];
       }
       const start=sideGlassStart,end=sideGlassEnd;
-      const post=v=>mix(.525,.574,v);
-      const postFront=v=>post(v)-.015,postRear=v=>post(v)+.018;
+      const post=v=>mix(.559,.582,v);
+      const postFront=v=>post(v)-.031,postRear=v=>post(v)+.025;
       const station=(edge,v)=>typeof edge==='function'?edge(v):edge;
       const sidePanel=(finish,z0,z1,e0,e1,color,dip=0)=>{
-        const vertical=e0===0&&e1===5?24:8;
+        const vertical=e0===0&&e1===5?21:e1-e0===1&&(e0===1||e0===3)?2:8;
         const count=sideCount(station(z0,.5),station(z1,.5));
         b.patch(finish,count,vertical,(u,v)=>{
           // More stations resolve the little radius at the quarter-light tip.
@@ -616,7 +692,23 @@
       sidePanel('paint',start,end,0,1,white);sidePanel('paint',start,end,4,5,white);
       sidePanel('blackGlass',start,end,1,2,0x222728);sidePanel('blackGlass',start,end,3,4,0x222728);
       sidePanel('sideGlass',start,postFront,2,3,0xffffff,.005);
-      sidePanel('blackGlass',postFront,postRear,2,3,0x25292b);
+      sidePanel('blackGlass',postFront,postRear,2,3,0x1c2022);
+      // Pressed weatherstrips follow the same stations as the adjacent
+      // painted opening. Only the rounded outer half of each lip is exposed.
+      for(const edge of [1,4]){
+        b.patch('rubber',sideCount(start,end),4,(u,v)=>{
+          const z=sideStation(start,end,u),h=2*(cabinSide(s,z,.5)[1]-foot(s,z)[1]);
+          const r=edge===1?.0048:.0033;
+          const y=paneFraction(z,edge)-r*Math.cos(pi*v)/Math.max(.055,h);
+          return cabinSide(s,z,y,-.0008-r*Math.sin(pi*v));
+        },[s,.12,0],0x24292c);
+      }
+      for(const edge of [postFront,postRear]){
+        b.patch('rubber',12,4,(u,v)=>{
+          const z=edge(u)-.004*Math.cos(pi*v);
+          return cabinSide(s,z,mix(paneFraction(z,1),paneFraction(z,4),u),-.0007-.004*Math.sin(pi*v));
+        },[s,.12,0],0x282b2d);
+      }
       sidePanel('sideGlass',postRear,end,2,3,0xbbc9c5,.0035);
       const badge=api.atlasUV('quarterBadge');
       b.patch('marks',9,8,(u,v)=>{
@@ -642,7 +734,8 @@
       lining(v=>postFront(v)-.004,v=>postRear(v)+.004,1,4,0x222729);
       b.patch('interior',40,6,(u,v)=>{
         const z=mix(-.71,1.265,u),p=foot(s,z),y=mix(.398,p[1]-.012,v);
-        return [p[0]-s*(.036+.042*(1-v)),y,z];
+        const tub=.024*smooth(.79,1.08,z)*(1-smooth(.701,.804,y));
+        return [p[0]-s*(.036+.042*(1-v)+tub),y,z];
       },[-s,.06,0],0x2b3031);
       const roofGutter=[];
       // The ditch meets the upper glass corner, inside the rounded metal sail.
@@ -673,29 +766,35 @@
   function mirrors(api,body) {
     const {b,rod}=api;
     for(const s of [-1,1]){
-      const foot=body.cabinSide(s,-.536,.23);
-      rod(b,'trim',[foot[0]-s*.005,foot[1]-.015,foot[2]],[s*.837,.823,-.446],.028,0x24292d,10,.022);
-      rod(b,'trim',[s*.833,.821,-.446],[s*.894,.874,-.427],.022,0x252a2e,10,.031);
-      const center=[s*.892,.887,-.463];
-      function lens(u,v){
-        const angle=2*pi*u,cs=Math.cos(angle),sn=Math.sin(angle),outer=cs*.50+.5;
-        return [center[0]+s*cs*.100*v,center[1]+sn*(.046+.009*outer)*v+.012*outer,
-          center[2]+.053+.028*outer-.006*v*v];
-      }
-      const panel=(u,v)=>{
-        const l=lens(u,1),cs=Math.cos(v*pi/2);
-        return [center[0]+(l[0]-center[0])*cs,center[1]+(l[1]-center[1])*cs+.007*v,
-          mix(l[2]-.006,center[2]-.091,Math.sin(v*pi/2))];
+      // A folded triangular stalk carries the tapered shell above the
+      // front quarter of the door. The glass tilts inward at the driver.
+      const pad=body.cabinSide(s,-.511,.157);
+      const stalk=(u,v)=>{
+        const a=u*2*pi,cs=Math.cos(a),sn=Math.sin(a);
+        const turn=Math.cos(v*pi*.5),bulge=.036-.009*Math.sin(v*pi);
+        const x=mix(Math.abs(pad[0])-.019,.894,v)+.014*Math.sin(v*pi);
+        const y=mix(pad[1],.881,v*v);
+        return [s*(x+bulge*cs*(1-turn)),y-bulge*cs*turn,mix(-.511,-.466,v)+sn*(.056-.018*v)];
+      };
+      b.patch('satin',16,9,stalk,(u,v)=>[s*v*Math.cos(u*2*pi),(v-1)*Math.cos(u*2*pi),Math.sin(u*2*pi)],0x222628);
+      const power=x=>Math.sign(x)*Math.abs(x)**.64;
+      const lens=(u,r,d=0)=>{
+        const c=power(Math.cos(u*2*pi)),sn=power(Math.sin(u*2*pi));
+        return [s*(.938+.102*c*r),.914+(.058-.010*c)*sn*r+.003*c*r,
+          -.398+.020*c*r-.005*r*r+d];
+      };
+      const shell=(u,v)=>{
+        const q=lens(u,1),a=v*pi*.5,scale=Math.cos(a)**.72;
+        return [mix(s*.927,q[0],scale),mix(.915,q[1],scale)+.007*Math.sin(2*a),
+          mix(q[2]-.014,-.549,Math.sin(a))];
       };
       const dir=u=>[s*Math.cos(2*pi*u),Math.sin(2*pi*u),-.25];
-      // Upper colour cap over the black lower pedestal.
-      for(const [a,c,finish,col] of [[0,.5,'paint',white],[.5,1,'satin',0x30353b]]){
-        b.patch(finish,22,12,(u,v)=>panel(mix(a,c,u),v),(u)=>dir(mix(a,c,u)),col);
+      for(const [a,c,finish,col] of [[0,.5,'paint',white],[.5,1,'satin',0x25292c]]){
+        b.patch(finish,18,10,(u,v)=>shell(mix(a,c,u),v),u=>dir(mix(a,c,u)),col);
       }
-      b.patch('rubber',40,2,(u,v)=>{
-        const p=lens(u,mix(.88,1,v));p[2]-=.006*v;return p;
-      },[0,0,1],0x171b1c);
-      b.patch('chrome',40,5,(u,v)=>lens(u,v*.885),[0,.04,1],0xc0d0d0);
+      b.patch('rubber',36,3,(u,v)=>lens(u,mix(.883,1,v),-.006+.009*Math.sin(pi*v*.5)),[0,0,1],0x171b1c);
+      b.patch('satin',36,2,(u,v)=>lens(u,1+.012*Math.sin(pi*v),mix(.003,-.014,v)),dir,0x232527);
+      b.patch('mirrors',36,4,(u,v)=>lens(u,v*.883,-.006),[0,.04,1],0xa2bcbe);
     }
     // Windscreen-mounted interior mirror. The molded shell faces the bonnet;
     // the bevel and silvered glass aim back toward the right-hand driver.
@@ -715,7 +814,7 @@
       u=>[Math.cos(2*pi*u),Math.sin(2*pi*u),-.25],0x34383a);
     b.patch('trim',48,4,(u,v)=>mirror(u,.77*v,-.026-.002*(1-v*v)),forward,0x34383a);
     b.patch('rubber',48,2,(u,v)=>mirror(u,mix(.92,1,v),.008-.002*v),back,0x202426);
-    b.patch('chrome',48,4,(u,v)=>mirror(u,.924*v,.009-.0008*v*v),back,0xa5b2ae);
+    b.patch('mirrors',48,4,(u,v)=>mirror(u,.924*v,.009-.0008*v*v),back,0xa5b2ae);
   }
 
   function oval(b,finish,center,radii,color,nu=18,nv=12,pitch=0){
@@ -728,54 +827,6 @@
 
   function cockpit(api,body) {
     const {b,box,rod,tube}=api;
-    box(b,'interior',[0,.31,.34],[1.45,.12,2.14],0x292b2b);
-    // Shallow instrument panel spanning the windscreen. Its top stays clear of the outside bonnet.
-    b.patch('interior',24,12,(u,v)=>{
-      const x=(u*2-1)*.755,side=Math.abs(u*2-1);
-      const z=mix(-.699+.105*side,-.273+.060*side,v);
-      return [x,.747+.029*Math.sin(v*pi)-.035*side*side-.102*v*v*v,z];
-    },[0,.8,.3],0x373b3c);
-    box(b,'interior',[0,.58,-.34],[1.40,.18,.16],0x303538,-.12);
-    oval(b,'interior',[.335,.775,-.456],[.213,.075,.124],0x282c2d);
-    const headrest=(center,radii,flare,lean,color)=>{
-      b.patch('interior',34,18,(u,v)=>{
-        const a=2*pi*u,t=(v-.5)*pi,vertical=Math.sin(t),span=Math.max(0,Math.cos(t))**.65;
-        const c=Math.cos(a),sine=Math.sin(a);
-        return [center[0]+radii[0]*span*(1+flare*vertical)*Math.sign(c)*Math.abs(c)**.66,
-          center[1]+radii[1]*Math.sign(vertical)*Math.abs(vertical)**.68,
-          center[2]+lean*vertical+radii[2]*span*Math.sign(sine)*Math.abs(sine)**.64];
-      },(u,v)=>[Math.cos(2*pi*u),Math.sin((v-.5)*pi),Math.sin(2*pi*u)],color);
-    };
-    for(const s of [-1,1]){
-      const x=s*.346;
-      oval(b,'interior',[x,.441,.214],[.230,.090,.291],0x292e30,22,12,-.08);
-      oval(b,'interior',[x,.677,.42],[.201,.254,.093],0x303538,24,16,.17);
-      for(const wing of [-1,1]){
-        oval(b,'interior',[x+wing*.176,.676,.37],[.056,.227,.085],0x292d2e,16,12,.17);
-        oval(b,'interior',[x+wing*.200,.461,.20],[.049,.070,.243],0x3a3d3e,16,9,-.09);
-      }
-      for(const side of [-1,1])rod(b,'metal',[x+side*.050,.902,.459],
-        [x+side*.050,.970,.468],.0054,0x6a7472,10);
-      headrest([x,1.026,.467],[.113,.082,.062],.055,.010,0x2d3132);
-      oval(b,'interior',[s*.293,.52,.935],[.182,.125,.160],0x2b3031);
-      oval(b,'interior',[s*.28,.682,1.045],[.174,.172,.073],0x303436,16,10,.28);
-      // The low, fixed rear pads emerge from the seat shoulders just ahead
-      // of the parcel shelf, tapering slightly toward their upholstered tops.
-      headrest([s*.285,.806,1.087],[.118,.067,.059],-.115,.013,0x292d2e);
-      box(b,'interior',[s*.712,.55,.012],[.050,.24,1.30],0x343836);
-      box(b,'interior',[s*.684,.617,.044],[.080,.057,.46],0x292d2e);
-    }
-    box(b,'interior',[0,.423,.050],[.215,.138,.866],0x292c30);
-    rod(b,'trim',[0,.488,-.071],[0,.579,-.086],.014,0x363a3b,9,.012);
-    oval(b,'interior',[0,.593,-.086],[.029,.028,.028],0x25272a,12,8);
-    const cx=.343,cy=.749,cz=-.227,r=.149;
-    const handwheel=[];
-    for(let i=0;i<=48;i++){const t=i*pi/24;handwheel.push([cx+r*Math.cos(t),cy+r*Math.sin(t)*.96,cz-r*.28*Math.sin(t)]);}
-    tube(b,'rubber',handwheel,.015,0x212526,8);
-    oval(b,'interior',[cx,cy,cz],[.065,.052,.035],0x272c2f,16,10,-.2);
-    for(const t of [pi*.04,pi*.96,pi*1.52]){
-      rod(b,'satin',[cx,cy,cz],[cx+r*.91*Math.cos(t),cy+r*.91*Math.sin(t)*.96,cz-r*.26*Math.sin(t)],.019,0x44494b,6,.013);
-    }
     // A molded parcel shelf fits between the quarter trims below the bonded
     // rear glass. The short lip follows the backs of the two rear seats.
     const shelf=(a,v)=>{
@@ -818,64 +869,6 @@
     }
   }
 
-  function driver(api) {
-    const {driverBatch:b,rod,tube}=api;
-    const cx=.343,cz=-.227;
-    // Seated right-hand driver, visible in profile and through the rear glass.
-    const shirt=0x3c4549,hair=0x242423,skin=0xa88164;
-    oval(b,'interior',[.344,.714,.257],[.151,.216,.099],shirt,20,14,.13);
-    oval(b,'interior',[.344,.868,.265],[.071,.030,.054],0x303638,16,7);
-    rod(b,'interior',[.344,.859,.264],[.343,.942,.258],.042,skin,14,.037);
-    const faceX=curve([[.898,.010],[.910,.038],[.933,.063],[.964,.077],[.996,.084],[1.027,.082],[1.057,.079],[1.084,.063],[1.102,.032],[1.108,.002]]);
-    const faceFront=curve([[.898,.029],[.910,.078],[.933,.088],[.954,.079],[.979,.073],[1.005,.075],[1.026,.082],[1.058,.086],[1.085,.063],[1.103,.031],[1.108,.002]]);
-    const skullBack=curve([[.898,.010],[.925,.047],[.960,.080],[1.004,.099],[1.064,.091],[1.088,.070],[1.104,.031],[1.108,.002]]);
-    const scalp=(t,y,w=0)=>{
-      const si=Math.sin(t),co=Math.cos(t),face=co>=0?faceFront(y):skullBack(y);
-      const cheek=.005*bell((y-.978)/.022)*Math.abs(si)*Math.max(0,co);
-      return [.343+si*(faceX(y)+w),y,.258-co*(face+w+cheek)];
-    };
-    b.patch('interior',40,25,(u,v)=>scalp(2*pi*u,mix(.898,1.108,v)),
-      (u,v)=>[Math.sin(2*pi*u),(v-.5)*.3,-Math.cos(2*pi*u)],skin);
-    const hairline=t=>{
-      const f=Math.cos(t),s=Math.sin(t);
-      return .969+.064*smooth(-.27,1,f)-.009*bell((f+.01)/.13)
-        +(.003*Math.sin(7*t+.5)+.002*Math.sin(13*t))*(.3+.7*Math.max(0,f))-.004*s;
-    };
-    b.patch('interior',64,18,(u,v)=>{
-      const t=2*pi*u,y=mix(hairline(t),1.108,v),lift=.003+.0035*Math.sin(pi*v)+.0015*Math.cos(7*t+v*2.8);
-      const p=scalp(t,y,lift*(1-v*v));p[1]+=.006*v+.002*Math.sin(pi*v);return p;
-    },(u,v)=>[Math.sin(2*pi*u),v,-Math.cos(2*pi*u)],hair);
-    // A small brow, cheek and jaw silhouette stays legible through the side glass.
-    const nosePoint=(u,v)=>{
-      const y=mix(.961,1.020,v),width=.008+.009*bell((v-.23)/.24),x=(u*2-1)*width;
-      const ridge=.023*Math.sin(v*pi)**.77+.013*bell((v-.25)/.19);
-      return [.343+x,y,.256-faceFront(y)-ridge*(1-(x/width)**2)];
-    };
-    b.patch('interior',12,12,nosePoint,forward,skin);
-    for(const faceSide of [-1,1]){
-      oval(b,'interior',[.343+faceSide*.079,.983,.270],[.012,.022,.016],0x9c745d,14,10,.02);
-      oval(b,'interior',[.343+faceSide*.089,.986,.270],[.003,.011,.007],0x795643,10,6);
-      const brow=[],lash=[];
-      for(let j=0;j<8;j++){
-        const t=faceSide*mix(.15,.714,j/7);
-        brow.push(scalp(t,1.009+.003*Math.sin(j*pi/7),.0016));
-        lash.push(scalp(t,.996+.002*Math.sin(j*pi/7),.0014));
-      }
-      tube(b,'interior',brow,.0027,0x47382d,6);tube(b,'interior',lash,.0016,0x524439,5);
-    }
-    const mouth=[-.22,-.12,0,.12,.22].map(t=>scalp(t,.945-.002*Math.cos(t*6),.0008));
-    tube(b,'interior',mouth,.0015,0x875f50,5);
-    for(const side of [-1,1]){
-      const shoulder=[.344+side*.128,.805,.217],elbow=[.344+side*.198,.647,.082];
-      const hand=[cx+side*.136,.790,cz-.007];
-      const cuff=elbow.map((p,i)=>mix(p,hand[i],.18));
-      rod(b,'interior',shoulder,elbow,.055,shirt,12,.041);
-      rod(b,'interior',elbow,cuff,.041,shirt,12,.039);
-      rod(b,'interior',cuff,hand,.031,skin,14,.022);
-      oval(b,'interior',hand,[.025,.033,.026],skin,14,9);
-    }
-  }
-
   N.buildBody=N.staged(function* buildBody(api){
     const body=coachwork(api);
     sheetMetal(api,body);yield;
@@ -883,6 +876,6 @@
     cabinShell(api,body);yield;
     mirrors(api,body);yield;
     cockpit(api,body);yield;
-    driver(api);yield;
+    yield* N.buildCockpit.steps(api,body,{sillGlass,headGlass,glassStation});
   });
 })();

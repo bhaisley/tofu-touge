@@ -1,302 +1,246 @@
 /*
-   Tofu Touge original effects. Run render.py in this directory to render and
-   master the driving bank. A four-stroke inline-four fires twice per turn.
-   All engine voices share a crank reference so playback can crossfade them
-   while the pitch follows the simulated engine through shifts and wheelspin.
+   Original SuperCollider effects for Tofu Touge. Run render.py to cut and
+   master the loops. The pitch reference is two events per shaft revolution
+   even on the six, which fires three. Keep the loop lengths in render.py in
+   whole multiples of the common 20-revolution variation.
 */
 (
 var output = "TOFU_SFX_RAW".getenv;
 var options = ServerOptions.new.numOutputBusChannels_(1).numInputBusChannels_(0).sampleRate_(32000);
-var recipes, render, makeRival, rivals;
-var makeEngine, engine, trueno, tires, air, shifter, lift, compressor, valve, afterfire, contact, bell;
+var recipes, render, makeEngine, engine, trueno, rivals;
+var tires, shifter, lift, compressor, valve, afterfire, contact, bell, road;
 var localServer = Platform.resourceDir +/+ "scsynth";
 
 if(File.exists(localServer)) { Score.program = localServer.quote };
 
-makeEngine = { |stock|
-SynthDef(if(stock) { \truenoEngine } { \tofuEngine }, { |firing=120, load=0.7, part=0, seed=23|
-    var turns, firingPhase, wobble, pulses, primary, intakePorts, valveTrain;
-    var paired, collector, tailpipe, pressureEdges, blowdownBody, muffler, mouth, exhaust;
-    var airbox, plenum, intake, cams, crankcase, coast, output;
-    var revs = ((firing - 32) / 188).clip(0, 1);
-    var engineCycle = 4 / firing;
-    RandSeed.ir(1, seed);
+// Column order is NEO86, Trueno, FD, FC, GC8, R32. Each head has its own
+// port timing and volume. Times through the exhaust branches are in ms,
+// in firing order. The two rotaries repeat the pair across the two turns.
+makeEngine = { |name, type|
+    var rotary = (type==2) or: {type==3}, six = type==5;
+    var count = if(six, 6, 4);
+    var travel = [
+        [1.56, 2.33, 1.31, 2.03], [1.24, 1.62, 1.39, 1.71],
+        [1.18, 1.42, 1.18, 1.42], [1.27, 1.97, 1.27, 1.97],
+        [1.32, 5.33, 1.48, 4.95], [1.50, 1.82, 1.43, 1.92, 1.52, 1.77]
+    ][type];
+    var fill = [
+        [1.05, 0.86, 1.10, 0.95], [1.11, 0.92, 0.99, 0.89],
+        [1.04, 0.95, 1.04, 0.95], [1.13, 0.86, 1.13, 0.86],
+        [1.03, 0.80, 1.13, 0.89], [1.04, 0.94, 0.99, 0.91, 1.03, 0.96]
+    ][type];
+    var collectorTime = [3.50, 4.18, 2.79, 3.34, 4.72, 2.06][type] * 0.001;
+    var pipeTime = [10.15, 9.93, 8.42, 9.62, 11.64, 10.3][type] * 0.001;
+    var bass = [131, 194, 214, 163, 113, 151][type];
+    var mouth = [376, 518, 674, 486, 301, 586][type];
+    var bellmouth = [380, 639, 597, 460, 309, 741][type];
+    var rasp = [1050, 1360, 1940, 1410, 862, 1690][type];
+    var gas = [1.03, 0.82, 0.99, 1.09, 0.93, 0.94][type];
+    var opening = [0.24, 0.08, 0.51, 0.39, 0.27, 0.16][type] * 0.001;
+    var idleShake = [0.94, 0.67, 0.41, 1.13, 1.21, 0.59][type];
 
-    // One turn here is 720 degrees. The crank accelerates a little after a
-    // firing stroke, most noticeably at idle. Its mean rate stays exactly on
-    // the tach and the ten-cycle pattern is common to every mic position.
-    turns = Sweep.ar(0, firing * 0.25);
-    firingPhase = turns * 2pi;
-    wobble = (((firingPhase * 0.1 + 1.2).sin * 0.081)
-        + ((firingPhase * 0.2 + 0.6).sin * 0.039)
-        + ((firingPhase * 0.5 - 0.4).sin * 0.024)
-        + ((firingPhase + 0.3).sin * 0.041)
-        + ((firingPhase * 4).sin * 0.031)) * (1 - (revs * 0.54));
+    SynthDef(name, { |firing=120, load=0.7, part=0, seed=23|
+        var turns, phase, shake, cycle, revs, rate, voices, header, packet, ports, cams;
+        var block, vibration, churn, mount, residue, collector, pipe, outlet, shell, bark, airbox, intake, case, motor, closed, layer;
+        RandSeed.ir(1, seed + (type * 100));
+        revs = ((firing - 32) / 188).clip(0,1);
+        rate = firing * (count / 4);
+        cycle = 4 / firing;
+        // Keep the flywheel variation coherent while mixing different RPM
+        // samples. Each ignition also varies a little in charge and timing.
+        turns = Phasor.ar(0, firing * (0.25 / 32000), 0, 10);
+        phase = turns * 2pi;
+        shake = (((phase * 0.1 + 1.2).sin * 0.027)
+            + ((phase * 0.2 + 0.6).sin * 0.013)
+            + ((phase * 0.5 - 0.4).sin * 0.010)
+            + ((phase + 0.3).sin * 0.009)
+            + ((phase * count).sin * 0.003))
+            * (idleShake * (1 - (revs * 0.78)));
 
-    // Firing order 1-3-4-2. Unequal primary lengths, cylinder filling and
-    // pressure release leave four different signatures in each exhaust cycle.
-    pulses = Array.fill(4, { |i|
-        var phase, ignition, fuel, combustion, blowdown, rarefaction, flow, primaryGas;
-        var opening, gulp, shut, port, intakeGas, lash, valve, facing, length;
-        phase = (turns + (wobble * 0.25) - (i * 0.25) - [0, 0.0026, -0.0032, 0.0014][i]).frac;
-        ignition = HPZ1.ar(phase) < 0;
-        facing = [1.08, 0.80, 1.02, 0.91][i];
-        fuel = Latch.ar((1 + (LFNoise2.ar(9 + i) * (0.19 - (revs * 0.09)))
-            + (WhiteNoise.ar * (0.15 - (revs * 0.07)))), ignition);
-        combustion = ignition * fuel * (1 + ((facing - 1) * (1 - (revs * 0.28))));
-        blowdown = Decay2.ar(combustion, 0.00013 + (0.00016 * (1 - load)),
-            (0.0012 + (0.21 / firing)) * [1.04, 0.88, 1.13, 0.95][i]);
-        rarefaction = Decay2.ar(DelayC.ar(combustion, 0.03, 0.0009 + (0.075 / firing)),
-            0.00076, 0.0018 + (0.24 / firing));
-        flow = Decay2.ar(combustion, 0.00024, 0.001 + (0.50 / firing));
-        primaryGas = (blowdown * 1.15) - (rarefaction * (0.72 + (0.16 * load)));
-        primaryGas = primaryGas + (flow * (
-            (BPF.ar(PinkNoise.ar, 690 + (load * 280), 1.12) * 1.75)
-            + (BPF.ar(WhiteNoise.ar, 1640 + (revs * 360), 0.92) * (0.36 + (load * 0.42)))
-            + (BPF.ar(WhiteNoise.ar, 3650, 1.05) * revs * load * 0.24)
-        ));
-        length = [0.00112, 0.00132, 0.00124, 0.00143][i];
-        primaryGas = DelayC.ar(primaryGas, 0.01, length);
+        voices = Array.fill(count, { |i|
+            var portPhase, spark, fuel, fire, pulse, fall, mass, crack, swirl, primary;
+            var draw, shut, breath, inlet, lash, clack;
+            portPhase = (turns + 1 - (i / count) + shake
+                + (LFNoise2.ar(13 + i) * (0.0089 - (revs * 0.0047)))).frac;
+            spark = HPZ1.ar(portPhase) < 0;
+            fuel = Latch.ar((1 + (LFNoise2.ar(7 + i) * (0.35 - (revs * 0.11)))
+                + (WhiteNoise.ar * (0.29 - (revs * 0.11)))), spark);
+            fire = spark * fuel * fill[i];
 
-        // Each induction stroke opens into the plenum, draws air for part of
-        // a revolution and closes with a sharper pressure wave at the port.
-        opening = DelayC.ar(ignition, 0.10, engineCycle * 0.48);
-        shut = DelayC.ar(opening, 0.05, engineCycle * [0.257, 0.248, 0.267, 0.254][i]);
-        gulp = Decay2.ar(opening, 0.0004 + (0.10 / firing), 0.001 + (0.43 / firing));
-        port = Decay2.ar(shut, 0.00017, 0.0007 + (0.14 / firing)) - (gulp * 0.67);
-        intakeGas = ((port * (0.87 + (fuel * 0.17)))
-            + (gulp * ((BPF.ar(PinkNoise.ar, 980, 1.2) * 2.3)
-            + (BPF.ar(WhiteNoise.ar, 2680, 1.0) * 1.65))));
-        intakeGas = DelayC.ar(intakeGas, 0.008, [0.0007, 0.0012, 0.0010, 0.0008][i]);
+            // As the exhaust opens the first pressure front is followed by
+            // a depression, with shorter, sharper edges on a piston engine.
+            pulse = Decay2.ar(fire, opening + (0.0001 * (1-load)), 0.0011 + (0.125 / rate));
+            fall = Decay2.ar(DelayC.ar(fire,0.01,0.00091 + (0.096 / rate)),
+                0.00061, 0.0021 + (0.164 / rate));
+            mass = Decay2.ar(fire, 0.0005, 0.0016 + (0.33 / rate));
+            crack = Decay2.ar(fire, 0.00008, 0.0007 + (0.027 / rate));
+            // The high pressure edge and the turbulent stream downstream
+            // have different spectra, envelopes and sensitivity to load.
+            swirl = (BPF.ar(PinkNoise.ar, 490 + (revs * 290), 1.32) * 2.45)
+                + (BPF.ar(WhiteNoise.ar, rasp, 0.99) * (0.61 + (load * 0.53)));
+            primary = (pulse * 1.14) - (fall * 0.92)
+                + (swirl * mass * gas * (0.56 + (load * 0.49)))
+                + (BPF.ar(WhiteNoise.ar, 3320, 1.18) * crack * (0.79 + (revs * load * 0.85)));
+            primary = DelayC.ar(primary, 0.008, travel[i] * 0.001);
 
-        // Exhaust and inlet valve seats produce two short, dry, irregular
-        // contacts per head cycle. The metal carries their higher harmonics.
-        lash = DelayC.ar(ignition, 0.09, engineCycle * 0.34) + (shut * 0.72);
-        valve = Decay2.ar(lash, 0.00007, 0.0009 + (i * 0.00012))
-            * (BPF.ar(WhiteNoise.ar, 2700 + (i * 240), 1.25) * 1.5);
-        valve = valve + (Ringz.ar(lash, 1760 + (i * 156), 0.0026) * 0.17)
-            + (Ringz.ar(lash, 3440 + (i * 193), 0.0017) * 0.081);
-        [primaryGas, intakeGas, valve, ignition, combustion, shut];
-    });
-    primary = pulses.collect { |voice| voice[0] };
-    intakePorts = pulses.collect { |voice| voice[1] }.sum;
-    valveTrain = pulses.collect { |voice| voice[2] }.sum;
-
-    // The paired header and the damped tailpipe return pressure with opposite
-    // polarity. Fixed tube lengths put the harmonics through different peaks
-    // as the driver climbs the rev range.
-    paired = (primary[0] + primary[2]) + DelayC.ar(primary[1] + primary[3], 0.01, 0.00014);
-    collector = paired - (LPF.ar(DelayC.ar(paired, 0.015, 0.00375), 2800) * 0.49)
-        + (LPF.ar(DelayC.ar(paired, 0.019, 0.0071), 2050) * 0.29);
-    tailpipe = collector + (LPF.ar(DelayC.ar(collector, 0.03, 0.0114), 1150) * 0.39);
-    // Cylinder pressure also reaches the block and exhaust shell directly,
-    // retaining the even-fire fundamental below the coloured header sound.
-    pressureEdges = pulses.collect { |voice| voice[4] }.sum;
-    blowdownBody = Ringz.ar(pressureEdges, firing * 1.07, 3.1 / firing);
-    // The compact rear silencer has a strong upper-mid throat at idle.
-    // Its effective opening and resonances change as exhaust mass flow rises.
-    mouth = 595 - (load * (135 - (150 * revs)));
-    muffler = (BPF.ar(collector, mouth, 0.29) * 2.6)
-        + (Ringz.ar(pressureEdges, mouth, 0.036 - (0.014 * revs)) * 0.71)
-        + (BPF.ar(tailpipe, mouth * 1.70, 0.51) * 0.58);
-    muffler = muffler * (3.0 - (revs * 1.72));
-    exhaust = (LPF.ar(tailpipe, 980 + (load * 2300) + (revs * 900)) * 0.60)
-        + (BPF.ar(tailpipe, 138, 0.97) * (0.38 - (revs * 0.16)))
-        + (BPF.ar(collector, 372, 1.04) * 0.58)
-        + (BPF.ar(collector, 950 + (revs * 260), 0.88) * (0.34 + (revs * 0.42)))
-        + (BPF.ar(collector, 2210, 0.82) * revs * 0.27)
-        + (blowdownBody * (0.23 + (0.11 * revs))) + muffler;
-
-    airbox = intakePorts - (DelayC.ar(intakePorts, 0.012, 0.0021) * 0.47)
-        + (LPF.ar(DelayC.ar(intakePorts, 0.015, 0.0048), 2150) * 0.22);
-    plenum = Ringz.ar(pulses.collect { |voice| voice[5] }.sum,
-        305 + (revs * 112), 0.021);
-    intake = (plenum * 0.45) + (BPF.ar(airbox, 410, 0.82) * 1.60)
-        + (BPF.ar(airbox, 645 + (revs * 94), 0.66) * 1.48)
-        + (BPF.ar(airbox, 1390 + (revs * 240), 0.72) * 0.65)
-        + (BPF.ar(airbox, 2650, 0.80) * 0.35)
-        + (HPF.ar(LPF.ar(airbox, 4200), 420) * 0.11);
-    cams = LPF.ar(valveTrain, 7500);
-    crankcase = pulses.collect { |voice, i|
-        var impulse = DelayC.ar(voice[3], 0.018, (0.32 + (i * 0.012)) / firing);
-        Ringz.ar(impulse, 199 + (i * 12), 0.0053) * (0.24 + (LFNoise2.ar(17) * 0.045))
-        + (Ringz.ar(impulse, 784 + (i * 38), 0.0028) * 0.091);
-    }.sum;
-    // On a closed throttle the pumping/compression stroke and cam drive at
-    // the front of the car carry on when the loaded exhaust has gone away.
-    coast = (LPF.ar(tailpipe, 520) * 0.22) + (plenum * 0.21)
-        + (BPF.ar(intakePorts, 380, 0.77) * 0.78)
-        + (BPF.ar(intakePorts, 940, 0.75) * 0.19)
-        + (BPF.ar(intakePorts, 1850, 0.83) * 0.08)
-        + (crankcase * 0.95) + (cams * 0.15)
-        + (BPF.ar(PinkNoise.ar, 1120, 1.05) * 0.032);
-    output = Select.ar(part, [
-        (exhaust * (0.64 + (load * 0.36)))
-            + (crankcase * (0.80 - (load * 0.51)))
-            + (cams * (0.58 - (load * 0.39)))
-            + (intake * (0.08 + (revs * load * 0.36))),
-        coast,
-        intake + (cams * 0.10)
-    ]);
-    if(stock) {
-        // Early big-port 4A-GEU. Each two-cylinder secondary reaches the
-        // single exhaust at a different delay. The resonator and rear box
-        // take the edge off the tail while the inlet opens under load.
-        var branchA = primary[0] + primary[2], branchB = primary[1] + primary[3];
-        var header = DelayC.ar(branchA, 0.01, 0.0015) + DelayC.ar(branchB, 0.01, 0.00196);
-        var tube = header - (LPF.ar(DelayC.ar(header, 0.01, 0.0045), 2700) * 0.53);
-        var rearBox = tube + (LPF.ar(DelayC.ar(tube, 0.02, 0.0102), 1450) * 0.43);
-        var caseTone = (Ringz.ar(pressureEdges, 468, 0.012) * (0.46 - (revs * 0.19)))
-            + (BPF.ar(rearBox, 305, 0.92) * 0.78) + (BPF.ar(rearBox, 843, 0.71) * 0.72);
-        var tail = (LPF.ar(rearBox, 950 + (1950 * load) + (940 * revs)) * 0.79)
-            + caseTone + (blowdownBody * 0.27) + (BPF.ar(tube, 1470, 0.86) * revs * 0.46);
-        // A pressure pulse returns from the common plenum separately from
-        // the high-port bark. Their mix follows the T-VIS actuator in game.
-        var runner = intakePorts - (DelayC.ar(intakePorts, 0.01, 0.0033) * 0.48);
-        var induction = (plenum * 0.56) + (BPF.ar(runner, 560, 0.79) * 1.9)
-            + (BPF.ar(runner, 1030, 0.61) * 1.2) + (BPF.ar(runner, 1960, 0.72) * 1.05)
-            + (BPF.ar(airbox, 3100, 0.94) * 0.36);
-        var mechanical = (crankcase * 0.62) + (cams * 0.28);
-        var closed = (LPF.ar(rearBox, 515) * 0.31) + (BPF.ar(runner, 515, 0.86) * 0.47)
-            + (plenum * 0.24) + mechanical + (BPF.ar(airbox, 1220, 0.72) * 0.20);
-        output = Select.ar(part, [
-            tail + (mechanical * (1.28 - (load * 0.83))) + (induction * load * revs * 0.11),
-            closed, induction + (cams * 0.08)
-        ]);
-    };
-    // Leave room for the leading pressure edge. render.py matches stem RMS.
-    Out.ar(0, LPF.ar(HPF.ar(output * 0.16, 26), 10800));
-}) };
-engine = makeEngine.value(false);
-trueno = makeEngine.value(true);
-
-// One render per induction/exhaust configuration. The common firing control
-// is twice shaft speed. A two-rotor emits two port events per shaft turn;
-// the flat four has four firings per 720 degrees and the RB26 has six.
-makeRival = { |name, type|
-    SynthDef(name, { |firing=120, load=0.8, part=0, seed=1|
-        var rotary = type < 2, six = type == 3;
-        var count = if(rotary, 2, if(six, 6, 4));
-        var clock = if(rotary, firing/2, firing/4);
-        var revs = ((firing-30)/195).clip(0,1), branches, pulses, edge, blowdown;
-        var pipes, muffler, casing, intake, gas, exhaust, coast, layer, merged;
-        var lengths = [
-            [0.00115,0.00158], [0.00132,0.00230],
-            [0.00135,0.00420,0.00150,0.00372],
-            [0.00145,0.00178,0.00151,0.00173,0.00148,0.00182]
-        ][type];
-        var strengths = [[1,0.94],[1,0.86],[1,0.82,0.92,0.81],[1,0.95,0.98,0.97,0.99,0.96]][type];
-        var resonator = [302,249,173,216][type], collector = [0.0031,0.0043,0.00615,0.0037][type];
-        RandSeed.ir(1,seed);
-        pulses = Array.fill(count,{ |i| Impulse.ar(clock,i/count) * strengths[i] });
-        edge = pulses.sum;
-        branches = pulses.collect { |p,i|
-            var tick = DelayC.ar(p,0.012,lengths[i]);
-            var flow = Decay2.ar(tick, if(rotary,0.00072,0.00027), if(rotary,0.0048,0.0039));
-            var heat = BPF.ar(PinkNoise.ar, 1150+(load*820)+(revs*490), 0.91);
-            (flow*(1+(heat*(0.46+(0.42*load))))) +
-                (Ringz.ar(tick,resonator*(1+(0.018*i)),0.009)*0.33)
-        };
-        blowdown = branches.sum;
-        pipes = blowdown - (DelayC.ar(blowdown,0.015,collector)*(0.65-(load*0.14)));
-        merged = if(rotary, {
-            // Broad peripheral-port exhaust followed by the turbine housing.
-            var second = if(type==0, revs.linlin(0.50,0.64,0,1).clip(0,1), 0);
-            (pipes * 0.76) + (BPF.ar(pipes,635+(revs*135),0.68)*1.7)
-            + (BPF.ar(pipes,1390+(550*second),0.66)*(0.64+(0.58*load)))
-            + (Ringz.ar(edge,if(type==0,2630,1960),0.0016)*revs*0.27)
-        }, {
-            // Separate turbine/manifold arrivals on the 1-5-3-6-2-4 six,
-            // or unequal-length left/right primaries on the Subaru.
-            var odd = branches.select { |v,i| i.odd }.sum;
-            var even = branches.select { |v,i| i.even }.sum;
-            var pair = even + DelayC.ar(odd,0.012,if(six,0.0005,0.0024));
-            (pipes*0.45) + pair + (BPF.ar(pair,if(six,820,358),0.68)*1.32)
-            + (BPF.ar(pair,if(six,1760,863),0.58)*(0.43+(load*0.45)))
+            // A closing valve or port produces a short return into the
+            // plenum after the draw. Quieter impacts travel through the head.
+            draw = DelayC.ar(fire, 0.10, cycle * if(rotary, 0.206, 0.467));
+            shut = DelayC.ar(draw, 0.05, cycle * if(rotary, 0.155, 0.247 + (0.005 * (i%3))));
+            breath = Decay2.ar(draw, 0.00061 + (0.051 / rate), 0.0015 + (0.338 / rate));
+            inlet = (Decay2.ar(shut, 0.0001, 0.0014 + (0.109 / rate)) - (breath * 0.59))
+                + (breath * ((BPF.ar(PinkNoise.ar, 915, 1.12) * 2.1)
+                + (BPF.ar(WhiteNoise.ar, 2640, 1.08) * 1.23)));
+            inlet = DelayC.ar(inlet, 0.006, 0.00053 + ((i%3) * 0.00015));
+            lash = shut + (DelayC.ar(spark, 0.09, cycle * 0.29) * 0.81);
+            clack = (Decay2.ar(lash, 0.00009, 0.0015) * BPF.ar(WhiteNoise.ar, 3160, 1.18) * 1.50)
+                + (Ringz.ar(lash, 1530 + (i * 92), 0.0035) * 0.21)
+                + (Ringz.ar(lash, 3572 + (i * 123), 0.0019) * 0.095);
+            [primary, inlet, clack, fire];
         });
-        muffler = merged + (LPF.ar(DelayC.ar(merged,0.022,collector*2.6),1450)*0.37);
-        casing = Ringz.ar(edge, [731,618,489,896][type],0.0031)*0.17;
-        gas = Decay2.ar(edge,0.0009,0.0058) * PinkNoise.ar;
-        intake = (BPF.ar(blowdown, [515,441,394,638][type],0.79)*3.5)
-            + (BPF.ar(gas,1300+(revs*810),0.85)*1.6)
-            + (BPF.ar(pipes,2180+(revs*1040),0.71)*1.1) + (casing*0.32);
-        exhaust = LPF.ar(muffler, 1720+(load*2750)+(revs*2100)) + casing*(1.08-(load*0.42));
-        coast = LPF.ar(muffler, 560+(revs*420))*0.50 + (intake*0.25) + (casing*0.76);
-        layer = Select.ar(part,[exhaust,coast,intake]);
-        Out.ar(0,LPF.ar(HPF.ar(layer,if(six,31,28)),10400)*0.18);
+        header = voices.collect { |v| v[0] }.sum;
+        ports = voices.collect { |v| v[1] }.sum;
+        cams = voices.collect { |v| v[2] }.sum * if(rotary, 0.12, 1.0);
+        packet = voices.collect { |v| v[3] }.sum;
+
+        // Reflections through the paired header, rear chamber and tailpipe.
+        // Vary their contribution with flow so each octave has its own bite.
+        residue = LPF.ar(DelayC.ar(header, 0.014, collectorTime), 2670);
+        collector = header - (residue * 0.47)
+            + (LPF.ar(DelayC.ar(residue, 0.014, collectorTime * 1.31), 1580) * 0.24);
+        pipe = collector + (LPF.ar(DelayC.ar(collector, 0.022, pipeTime), 1390) * 0.39);
+        outlet = BPF.ar(pipe, mouth + (revs * mouth * 0.31), 0.76) * 0.75
+            + (BPF.ar(pipe, bass, 0.91) * (0.91 - (revs * 0.42)))
+            + (LPF.ar(pipe, 870 + (load * 1330) + (revs * 1100)) * 0.76);
+        shell = (Ringz.ar(packet, bass * 1.02, 0.022) * 0.13)
+            + (Ringz.ar(packet, mouth, 0.013) * 0.19)
+            + (Ringz.ar(packet, rasp, 0.006) * 0.088);
+        bark = (BPF.ar(collector, rasp, 0.79) * (0.21 + (load * revs * 0.21)))
+            + (BPF.ar(header, 2360 + (revs * 770), 0.84) * (0.087 + (revs * load * 0.12)));
+        if(rotary) {
+            // The alternately uncovered ports put a stronger edge through
+            // the FD's second turbine, and a darker, looser beat on the FC.
+            var cross = if(type==2, revs.linlin(0.51,0.64,0,1).clip(0,1), 0);
+            bark = bark + (Ringz.ar(packet, rasp + (cross * 240), 0.0053) * (0.13 + (0.16 * revs)))
+                + (BPF.ar(pipe, mouth * 1.27, 0.72) * 0.48);
+        };
+        if(six) {
+            // Short, paired three-cylinder turbine feeds retain the third
+            // order bark at the top of a pull.
+            outlet = BPeakEQ.ar(outlet, 180, 0.86, -5.4);
+            bark = bark + (Ringz.ar(packet, 1048, 0.0082) * 0.26)
+                + (BPF.ar(header, 955 + (revs * 520), 0.88) * 0.67);
+        };
+        if(type==4) {
+            bark = bark + (BPF.ar(pipe, 681, 0.74) * 0.68);
+        };
+        airbox = ports - (LPF.ar(DelayC.ar(ports, 0.01, collectorTime * 0.72), 2610) * 0.49);
+        intake = (BPF.ar(airbox, bellmouth, 0.69) * 1.5)
+            + (BPF.ar(airbox, bellmouth * 1.95, 0.80) * 0.79)
+            + (BPF.ar(airbox, 2280, 0.85) * 0.56) + (LPF.ar(airbox, 4120) * 0.25)
+            + (Ringz.ar(packet, bellmouth, 0.014) * 0.47) + (cams * 0.20);
+        case = (Ringz.ar(packet, bass * 1.5, 0.014) * 0.21)
+            + (Ringz.ar(packet, mouth * 1.74, 0.0048) * 0.21)
+            + (cams * 0.44);
+        // Short pulses travel directly through the block and mounts. Their
+        // low orders remain audible even when the exhaust collector nulls a
+        // firing frequency. Load makes the exhaust stream itself less even.
+        block = Ringz.ar(packet, rate * 1.17, 2.42 / rate)
+            * [0.14, 0.08, 0.21, 0.12, 0.10, 0.085][type];
+        vibration = BPF.ar(header, firing * 0.52, 0.81)
+            * [0.43, 0.18, 0.09, 0.19, 0.69, 0.21][type];
+        churn = PinkNoise.ar * Decay2.ar(packet, 0.0007, 0.0028 + (0.13 / rate));
+        churn = (BPF.ar(churn, 197, 1.04) * 1.8) + (BPF.ar(churn, 553, 0.91) * 0.94);
+        mount = LPF.ar(Decay2.ar(packet, 0.00052, 0.0041), rate * 1.25)
+            * revs.cubed * [0.74, 0.4, 0, 0.23, 0, 1.20][type];
+        motor = (outlet + bark + shell).softclip + mount
+            + (case * (0.56 - (load * 0.29))) + (intake * 0.10 * revs)
+            + ((block + vibration) * (0.39 + (0.76 * revs)))
+            + (churn * (0.50 + (revs * 0.69)));
+        closed = (LPF.ar(pipe, 720) * 0.41) + (intake * 0.22) + (case * 0.83) + (shell * 0.36)
+            + (block * 0.21) + (vibration * 0.66) + (churn * 0.61);
+        layer = Select.ar(part, [motor, closed, intake]);
+        Out.ar(0, LPF.ar(HPF.ar(layer, 32), 10400) * 0.21);
     })
 };
-rivals = ["fd3s","fc3s","gc8","bnr32"];
+engine = makeEngine.value(\tofuEngine, 0);
+trueno = makeEngine.value(\truenoEngine, 1);
+rivals = ["fd3s", "fc3s", "gc8", "bnr32"];
 
 tires = SynthDef(\tofuTires, { |part=0, seed=64|
     var sand, shake, chatter, strain, grain, low, tearing, voiceA, voiceB, squeal;
-    var adhesion, tread, front, locked;
+    var adhesion, tread, front, locked, flex;
     RandSeed.ir(1, seed);
-    sand = PinkNoise.ar + (WhiteNoise.ar * 0.16);
-    shake = LFNoise2.ar(3.4) * 0.065 + (LFNoise2.ar(14) * 0.018);
-    chatter = LFTri.ar(36 + (LFNoise2.ar(7) * 12)).range(0.77, 1);
-    strain = 1 + shake + (SinOsc.ar(8.2, 0, 0.009));
-    grain = Decay2.ar(Dust2.ar(470), 0.00035, 0.0049);
-    low = BPF.ar(sand, 560 * strain, 0.88) + (BPF.ar(sand, 1010 * strain, 0.69) * 0.69);
+    sand = PinkNoise.ar + (WhiteNoise.ar * 0.21);
+    shake = (LFNoise2.ar(3.1) * 0.075) + (LFNoise2.ar(17) * 0.021);
+    chatter = LFTri.ar(34 + (LFNoise2.ar(8) * 13)).range(0.71, 1);
+    strain = 1 + shake + (SinOsc.ar(8.2, 0, 0.014));
+    grain = Decay2.ar(Dust2.ar(570), 0.00022, 0.0036);
+    low = BPF.ar(sand, 472 * strain, 0.88) + (BPF.ar(sand, 1010 * strain, 0.69) * 0.65);
     tearing = (low * 1.12) + (BPF.ar(grain, 1590, 0.85) * 0.50) + (BPF.ar(sand, 2550, 0.75) * 0.47);
-    // Two contact-patch modes wander independently and occasionally lock.
-    // The broad granular bed can be mixed alone at the edge of adhesion.
-    voiceA = SinOsc.ar(1035 * strain, SinOsc.ar(68 + (shake * 45), 0, 0.49) + (sand * 0.28));
-    voiceB = SinOsc.ar(1580 * (1 + (LFNoise2.ar(4.8) * 0.053) + (shake * 0.54)),
-        SinOsc.ar(31, 0, 0.58));
-    adhesion = LFNoise2.ar(3.8).range(0.25, 0.94);
-    tread = (BPF.ar(sand, 2330 * strain, 0.38) * 0.47) + (BPF.ar(grain, 2940, 0.61) * 0.23);
-    squeal = (voiceA * (0.37 + (adhesion * 0.19)))
-        + (voiceB * (0.18 + ((1 - adhesion) * 0.23)))
-        + (SinOsc.ar(2220 * strain, voiceA * 0.39) * 0.079) + (tearing * 0.86) + tread;
-    // The loaded outside front develops a thin high chirr before the rear
-    // locks. A stationary tread dragged across asphalt is lower and broader.
-    front = (BPF.ar(sand, 1630 * strain, 0.38) * 0.94) + (tread * 0.90)
-        + (SinOsc.ar(1410 * strain, SinOsc.ar(97, 0, 0.65)) * (0.17 + (adhesion * 0.12)))
-        + (SinOsc.ar(2359 * (1 + (shake * 0.70)), sand * 0.48) * 0.12);
-    locked = (tearing * 1.7) + (BPF.ar(sand, 736 * strain, 0.26) * 1.5)
-        + (LFTri.ar(698 * strain, 0, 0.22) * chatter) + (BPF.ar(grain, 1150, 0.53) * 1.3);
-    Out.ar(0, HPF.ar(Select.ar(part, [tearing * chatter, squeal * chatter, front * chatter,
-        locked * LFNoise2.ar(23).range(0.57, 1)]).softclip, 205));
+    // Two vibrating contact patches keep catching and letting go. Blend
+    // strain-driven harmonics into the broad tearing sound as grip returns.
+    adhesion = LFNoise2.ar(5.4).range(0.20, 0.87);
+    flex = 1 + (LFNoise2.ar(8.3) * 0.052) + (shake * 0.56);
+    voiceA = BPF.ar(WhiteNoise.ar, 924 * strain, 0.067) * 3.45
+        + (SinOsc.ar(956 * strain, SinOsc.ar(70 + (shake * 52), 0, 0.64) + (sand * 0.25)) * 0.21);
+    voiceB = BPF.ar(WhiteNoise.ar, 1480 * flex, 0.091) * 2.02
+        + (SinOsc.ar(1502 * flex, SinOsc.ar(48, 0, 0.79)) * 0.12);
+    tread = (BPF.ar(sand, 2190 * strain, 0.43) * 0.55) + (BPF.ar(grain, 2940, 0.61) * 0.23);
+    squeal = (voiceA * (0.57 + (adhesion * 0.67)))
+        + (voiceB * (1.06 - (adhesion * 0.52)))
+        + (BPF.ar(sand, 2560 * flex, 0.15) * 0.55) + (tearing * 0.81) + tread;
+    front = (BPF.ar(sand, 1610 * strain, 0.32) * 1.25) + (tread * 0.94)
+        + (BPF.ar(WhiteNoise.ar, 1310 * flex, 0.073) * 1.67)
+        + (SinOsc.ar(1330 * strain, SinOsc.ar(97, 0, 0.64)) * (0.09 + (adhesion * 0.094)))
+        + (SinOsc.ar(2224 * flex, sand * 0.41) * 0.072);
+    locked = (tearing * 1.46) + (BPF.ar(sand, 641 * strain, 0.22) * 1.64)
+        + (LFTri.ar(635 * strain, 0, 0.155) * chatter) + (BPF.ar(grain, 1150, 0.53) * 1.4);
+    Out.ar(0, HPF.ar((Select.ar(part, [tearing * chatter, squeal * chatter, front * chatter,
+        locked * LFNoise2.ar(23).range(0.57, 1)]) * 1.34).softclip, 174));
 });
 
 compressor = SynthDef(\tofuCompressor, {
     var turbulence, wander, blade, whistle, air;
     RandSeed.ir(1, 106);
     turbulence = PinkNoise.ar + (WhiteNoise.ar * 0.27);
-    wander = 1 + (LFNoise2.ar(11) * 0.004) + (LFNoise2.ar(3.8) * 0.010);
-    // Turbulent flow through the inlet excites a narrow whistle. Only a
-    // little coherent blade-passing tone escapes the airbox.
-    blade = SinOsc.ar(1640 * wander, LPF.ar(WhiteNoise.ar, 90) * 0.35)
-        * LFNoise2.ar(5.6).range(0.023, 0.048);
-    whistle = BPF.ar(WhiteNoise.ar, 1730 * wander, 0.042) * 0.60;
-    air = (BPF.ar(turbulence, 1540, 0.97) * 0.88)
-        + (BPF.ar(turbulence, 2975, 0.79) * 0.40) + (BPF.ar(turbulence, 4610, 0.81) * 0.070);
-    Out.ar(0, HPF.ar(air + whistle + blade, 555));
+    wander = 1 + (LFNoise2.ar(12) * 0.007) + (LFNoise2.ar(3.8) * 0.017);
+    blade = SinOsc.ar(1622 * wander, LPF.ar(WhiteNoise.ar, 93) * 0.35)
+        * LFNoise2.ar(5.6).range(0.010, 0.034);
+    whistle = BPF.ar(WhiteNoise.ar, 1715 * wander, 0.050) * 0.72;
+    air = (BPF.ar(turbulence, 1290, 1.13) * 0.85)
+        + (BPF.ar(turbulence, 2710, 0.89) * 0.47) + (BPF.ar(turbulence, 4130, 0.87) * 0.085);
+    Out.ar(0, HPF.ar(air + whistle + blade, 559));
 });
 
 valve = SynthDef(\tofuBypassValve, {
-    var pressure, throat, noise, hiss, ring, flutter;
+    var edge, pressure, throat, noise, hiss, valve, flutter, breath;
     RandSeed.ir(1, 129);
-    pressure = EnvGen.ar(Env([0, 1, 0.58, 0.18, 0], [0.005, 0.061, 0.125, 0.19], [1, -2, -1.5, -4]));
-    throat = XLine.ar(3360, 920, 0.31) * (1 + (LFNoise2.ar(34) * 0.031));
-    noise = WhiteNoise.ar * 0.50 + PinkNoise.ar;
-    flutter = 0.83 + (SinOsc.ar(XLine.ar(30, 14, 0.23)) * 0.17);
-    hiss = BPF.ar(noise, throat, 0.62) * 1.6 + BPF.ar(noise, throat * 1.65, 0.84);
-    ring = SinOsc.ar(throat * 0.62, noise * 0.15) * pressure.squared * 0.09;
-    Out.ar(0, HPF.ar(((hiss * flutter) + ring) * pressure, 460));
+    edge = Impulse.ar(0);
+    pressure = EnvGen.ar(Env([0, 1, 0.86, 0.59, 0], [0.006, 0.048, 0.141, 0.28], [1, -2, -1, -3]));
+    throat = XLine.ar(3150, 1230, 0.34) * (1 + (LFNoise2.ar(34) * 0.052));
+    noise = WhiteNoise.ar * 0.45 + PinkNoise.ar;
+    // Brief release, then progressively wider-spaced breaths as the
+    // diaphragm settles. Keep the hiss moving without an oscillator sweep.
+    valve = Ringz.ar(edge, 492, 0.013) * 0.14 + (Ringz.ar(edge, 1170, 0.009) * 0.11);
+    flutter = LFTri.ar(XLine.ar(25, 8, 0.32), 0.5).range(0.08, 1.1);
+    breath = BPF.ar(noise, 1055, 1.05) * 1.13 + (BPF.ar(noise, throat * 0.77, 0.22) * 0.97);
+    hiss = BPF.ar(noise, throat, 0.81) * 1.25 + BPF.ar(noise, throat * 1.48, 0.96);
+    Out.ar(0, HPF.ar(valve + ((hiss * (0.33 + (flutter * 0.66)) + (breath * flutter)) * pressure), 389));
 });
 
 afterfire = SynthDef(\tofuTailpipePop, {
-    var edge, gas, body, shell, outlet;
+    var edge, burst, gas, body, shell, outlet;
     RandSeed.ir(1, 148);
     edge = Impulse.ar(0);
-    gas = EnvGen.ar(Env.perc(0.0003, 0.054, 1, -5.5)) *
-        (BPF.ar(PinkNoise.ar, XLine.ar(1980, 660, 0.05), 1.35) * 2.3 + (WhiteNoise.ar * 0.30));
-    body = SinOsc.ar(XLine.ar(164, 65, 0.058)) * EnvGen.ar(Env.perc(0.0009, 0.112, 1, -5));
-    shell = Ringz.ar(edge, 262, 0.041) * 0.31 + (Ringz.ar(edge, 471, 0.020) * 0.17);
-    outlet = (gas * 0.91) + (body * 0.69) + shell;
-    Out.ar(0, HPF.ar((outlet - (LPF.ar(DelayC.ar(outlet, 0.025, 0.0112), 1520) * 0.37)).softclip, 46));
+    burst = edge + (DelayN.ar(edge, 0.08, 0.027) * 0.22) + (DelayN.ar(edge, 0.10, 0.069) * 0.12);
+    gas = Decay2.ar(burst, 0.00014, 0.010) *
+        ((BPF.ar(PinkNoise.ar, XLine.ar(2250, 577, 0.05), 1.35) * 2.22) + (WhiteNoise.ar * 0.48));
+    body = BPF.ar(PinkNoise.ar, 195, 1.22) * Decay2.ar(burst, 0.00063, 0.023) * 4.0;
+    shell = Ringz.ar(burst, 144, 0.067) * 0.51 + (Ringz.ar(burst, 279, 0.032) * 0.38)
+        + (Ringz.ar(burst, 621, 0.019) * 0.18);
+    outlet = (gas * 1.19) + (body * 0.73) + shell;
+    Out.ar(0, HPF.ar((outlet - (LPF.ar(DelayC.ar(outlet, 0.025, 0.0112), 1520) * 0.37)).softclip, 48));
 });
 
 lift = SynthDef(\tofuLift, {
@@ -315,44 +259,67 @@ lift = SynthDef(\tofuLift, {
     Out.ar(0, HPF.ar((exhaust - (packing * 0.39)) * 0.46, 55));
 });
 
-air = SynthDef(\tofuAir, {
-    var wash, road;
-    RandSeed.ir(1, 93);
-    wash = PinkNoise.ar;
-    road = (BPF.ar(wash, 310, 0.83) * 1.1)
-        + (BPF.ar(wash, 1200, 0.74) * 0.61)
-        + (BPF.ar(wash, 4200, 0.55) * 0.24);
-    Out.ar(0, HPF.ar(road * (0.87 + (LFNoise2.ar(4) * 0.08)), 82));
+// Wheel rotation, road texture and airflow have distinct speed curves in
+// the game. Keep the air broad and slow, the spray short and bright, and
+// leave isolated ticks in the gravel for stones thrown into the wheel well.
+road = SynthDef(\tofuRoad, { |part=0, seed=93|
+    var air, gust, wheel, hiss, ground, tread, seam, flex, grit, chip, gravel, water, spray, drops;
+    RandSeed.ir(1, seed);
+    gust = LFNoise2.ar(2.4).range(0.69, 1.0) * LFNoise2.ar(9).range(0.83, 1.0);
+    air = PinkNoise.ar;
+    air = ((BPF.ar(air, 173, 1.09) * 1.13)
+        + (BPF.ar(air, 494 + (gust * 123), 1.21) * 0.64)
+        + (BPF.ar(air, 1510, 1.1) * 0.42) + (BPF.ar(air, 4100, 0.97) * 0.13)) * gust;
+    wheel = PinkNoise.ar;
+    hiss = BPF.ar(wheel, 1180, 0.92) * 0.57 + (BPF.ar(wheel, 2140, 0.64) * 0.23);
+    flex = 1 + (SinOsc.ar(14.3, LFNoise2.ar(17) * 0.42) * 0.065);
+    tread = BPF.ar(wheel, 213, 0.54) + (BPF.ar(wheel, 467, 0.91) * 0.58);
+    seam = Ringz.ar(Dust2.ar(15), 123, 0.047) * 0.12;
+    ground = (flex * (tread + hiss) * LFNoise2.ar(8).range(0.72, 1)) + seam;
+    grit = BPF.ar(PinkNoise.ar, 393, 0.96) * 1.17 + BPF.ar(PinkNoise.ar, 1440, 1.22);
+    chip = Dust2.ar(121);
+    gravel = grit * LFNoise2.ar(32).range(0.45, 1.1)
+        + (Ringz.ar(chip, [157, 369, 1042, 2901], [0.041, 0.019, 0.009, 0.006],
+            [0.29, 0.22, 0.15, 0.13]).sum)
+        + (HPF.ar(WhiteNoise.ar, 2200) * Decay2.ar(chip, 0.00031, 0.0048) * 0.39);
+    water = WhiteNoise.ar;
+    drops = Decay2.ar(Dust.ar(2350), 0.00018, 0.0015);
+    spray = BPF.ar(PinkNoise.ar, 541, 1.21) + (BPF.ar(water, 1930, 1.15) * 0.46)
+        + (BPF.ar(water, 4580, 0.89) * (0.16 + (drops * 0.034)));
+    spray = spray * LFNoise2.ar(16.3).range(0.59,1);
+    Out.ar(0, HPF.ar(Select.ar(part, [air, ground, (gravel * 1.65).softclip * 0.76, spray * 0.93]).softclip, 51));
 });
 
 shifter = SynthDef(\tofuShift, {
-    var onset, disengage, latch, seat, movement, housing;
+    var onset, disengage, latch, seat, movement, housing, rebound;
     RandSeed.ir(1, 21);
     onset = Impulse.ar(0);
-    disengage = Decay2.ar(onset, 0.0009, 0.007);
-    latch = DelayN.ar(onset, 0.06, 0.039);
-    seat = Decay2.ar(latch, 0.00016, 0.0098);
-    movement = (BPF.ar(PinkNoise.ar, 720, 1.2) * disengage * 3)
-        + (BPF.ar(WhiteNoise.ar, 1650, 0.80) * seat * 1.42)
-        + (BPF.ar(WhiteNoise.ar, 3380, 1.03) * seat * 0.40);
-    housing = (Ringz.ar(latch + (onset * 0.25), 148, 0.031) * 0.40)
-        + (Ringz.ar(latch, 364, 0.012) * 0.22)
-        + (Ringz.ar(latch, 1050, 0.0053) * 0.13);
+    disengage = Decay2.ar(onset, 0.0008, 0.008);
+    latch = DelayN.ar(onset, 0.08, 0.056);
+    rebound = DelayN.ar(latch, 0.06, 0.037);
+    seat = Decay2.ar(latch + (rebound * 0.22), 0.00019, 0.0087);
+    movement = (BPF.ar(PinkNoise.ar, 720, 1.2) * disengage * 2.7)
+        + (BPF.ar(WhiteNoise.ar, 1650, 0.89) * seat * 1.46)
+        + (BPF.ar(WhiteNoise.ar, 3180, 1.03) * seat * 0.46);
+    housing = (Ringz.ar(latch + (onset * 0.25), 148, 0.031) * 0.37)
+        + (Ringz.ar(rebound, 108, 0.055) * 0.40)
+        + (Ringz.ar(latch, 364, 0.012) * 0.22) + (Ringz.ar(latch, 1050, 0.0053) * 0.13);
     Out.ar(0, HPF.ar(movement + housing, 63) * 0.57);
 });
 
 contact = SynthDef(\tofuContact, {
-    var metal, bang, slide, thud, flecks;
+    var metal, bang, slide, thud, flecks, hit;
     RandSeed.ir(1, 39);
+    hit = Impulse.ar(0);
     bang = EnvGen.ar(Env.perc(0.0005, 0.17, 1, -6));
-    metal = Ringz.ar(WhiteNoise.ar * bang * 0.033,
-        [195, 440, 791, 1652], [0.17, 0.11, 0.085, 0.046], [1.0, 0.55, 0.3, 0.14]).sum;
-    slide = BPF.ar(PinkNoise.ar, XLine.ar(2150, 690, 0.25), 0.83)
-        * EnvGen.ar(Env.perc(0.003, 0.29, 1, -3.7));
-    thud = SinOsc.ar(XLine.ar(154, 46, 0.085)) * bang;
-    flecks = Decay2.ar(Dust.ar(80), 0.001, 0.006)
-        * HPF.ar(WhiteNoise.ar, 2400) * EnvGen.ar(Env.perc(0.006, 0.28));
-    Out.ar(0, ((thud * 0.83) + metal + (slide * 1.2) + (flecks * 0.2)).softclip * 0.85);
+    metal = Ringz.ar((WhiteNoise.ar * bang * 0.055) + (hit * 0.33),
+        [195, 440, 791, 1652], [0.23, 0.15, 0.095, 0.061], [0.84, 0.62, 0.41, 0.22]).sum;
+    slide = BPF.ar(PinkNoise.ar, XLine.ar(2070, 667, 0.28), 0.83)
+        * EnvGen.ar(Env.perc(0.002, 0.33, 1, -2.75));
+    thud = SinOsc.ar(XLine.ar(158, 48, 0.092)) * bang;
+    flecks = Decay2.ar(Dust.ar(76), 0.0003, 0.0057)
+        * HPF.ar(WhiteNoise.ar, 2200) * EnvGen.ar(Env.perc(0.006, 0.34));
+    Out.ar(0, ((thud * 0.58) + metal + (slide * 1.49) + (flecks * 0.30)).softclip * 0.74);
 });
 
 bell = SynthDef(\tofuBell, { |freq=760, amp=0.38, duration=0.28|
@@ -379,25 +346,27 @@ recipes = [
     ["tire-front", 3.70, tires, [[0, [\part, 2, \seed, 76]]]],
     ["tire-lock", 3.70, tires, [[0, [\part, 3, \seed, 77]]]],
     ["turbo-spool", 3.82, compressor, [[0, []]]],
-    ["blowoff", 0.44, valve, [[0, []]]],
+    ["blowoff", 0.50, valve, [[0, []]]],
     ["afterfire", 0.23, afterfire, [[0, []]]],
-    ["road-air", 3.36, air, [[0, []]]],
+    ["road-air", 3.36, road, [[0, [\part, 0, \seed, 93]]]],
+    ["road-roll", 3.86, road, [[0, [\part, 1, \seed, 94]]]],
+    ["road-gravel", 2.92, road, [[0, [\part, 2, \seed, 95]]]],
+    ["road-water", 2.96, road, [[0, [\part, 3, \seed, 96]]]],
     ["overrun", 0.27, lift, [[0, []]]],
-    ["shift", 0.18, shifter, [[0, []]]],
-    ["impact", 0.40, contact, [[0, []]]],
+    ["shift", 0.23, shifter, [[0, []]]],
+    ["impact", 0.50, contact, [[0, []]]],
     ["checkpoint", 0.49, bell, [[0, [\freq, 932.33, \duration, 0.19]], [0.083, [\freq, 1244.51, \duration, 0.31]]]],
     ["go", 0.48, bell, [[0, [\freq, 1046.5, \duration, 0.36, \amp, 0.30]], [0, [\freq, 1567.98, \duration, 0.32, \amp, 0.15]]]],
     ["finish", 0.98, bell, [[0, [\freq, 783.99, \duration, 0.23]], [0.096, [\freq, 932.33, \duration, 0.22]], [0.20, [\freq, 1046.5, \duration, 0.23]],
         [0.32, [\freq, 1396.91, \duration, 0.52, \amp, 0.34]], [0.32, [\freq, 1046.5, \duration, 0.42, \amp, 0.16]]]]
 ];
-// Both cars use the same sampled crank speeds for phase-locked pitch ramps.
-// The Trueno renders through its own manifold, induction and silencer.
+// The same RPM anchors let all six cars use phase-locked pitch ramps.
 recipes = recipes ++ recipes.select { |entry| entry[0].beginsWith("engine-") }.collect { |entry|
     [entry[0].replace("engine-", "trueno-"), entry[1], trueno, entry[3]]
 };
 
 rivals.do { |id, i|
-    var def = makeRival.value(id.asSymbol,i);
+    var def = makeEngine.value(id.asSymbol,i+2);
     recipes = recipes ++ recipes.select { |entry| entry[0].beginsWith("engine-") }.collect { |entry|
         [entry[0].replace("engine-", id ++ "-"), entry[1], def, entry[3]]
     };
@@ -411,8 +380,9 @@ if("TOFU_SFX_ENGINE_ONLY".getenv == "1") {
     };
 };
 if("TOFU_SFX_TURBO_TIRES".getenv == "1") {
-    recipes = recipes.select { |entry| entry[0].beginsWith("tire-") or: {
-        ["turbo-spool", "blowoff", "afterfire"].includesEqual(entry[0]) } };
+    recipes = recipes.select { |entry| entry[0].beginsWith("road-") or: {
+        entry[0].beginsWith("tire-") or: {
+        ["turbo-spool", "blowoff", "afterfire"].includesEqual(entry[0]) } } };
 };
 if("TOFU_SFX_TRUENO".getenv == "1") {
     recipes = recipes.select { |entry| entry[0].beginsWith("trueno-") };

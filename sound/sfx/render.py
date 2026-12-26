@@ -26,40 +26,40 @@ import wave
 HERE = Path(__file__).resolve().parent
 DEST = HERE.parents[1] / "dist" / "assets" / "sfx"
 RATE = 32000
-FIRING = {
-    "engine-idle": 32, "engine-low": 80, "engine-drive": 120, "engine-high": 220,
-    "engine-coast": 120, "engine-intake": 180,
+# Reference pulses per second and duration at each recorded RPM. All six
+# motors use two reference pulses per revolution, including the six-cylinder.
+LAYERS = {
+    "idle": (32, 3.75), "low": (80, 3.0), "drive": (120, 3.0),
+    "high": (220, 4.0), "coast": (120, 3.0), "intake": (180, 4.0),
 }
-# Fraction of one firing interval. Compensate for measured differences in
-# acoustic delay through the header, airbox and muffler. Adjacent loaded
-# recordings then reinforce each other as playback moves between them.
+# Fractions of a reference period, in LAYERS order. These offsets maximise
+# correlation between neighbouring recordings after matching their pitches,
+# compensating for the delay through each header, airbox and rear chamber.
 ACOUSTIC_PHASE = {
-    "engine-idle": -0.120, "engine-low": -0.045, "engine-drive": 0.023,
-    "engine-high": -0.127, "engine-coast": 0.148, "engine-intake": -0.135,
-    "trueno-idle": -0.167, "trueno-low": 0, "trueno-drive": 0.138,
-    "trueno-high": 0.463, "trueno-coast": 0.314, "trueno-intake": 0.400,
+    "engine": [0.0, -0.1133, 0.2422, 0.459, 0.2568, -0.0498],
+    "trueno": [0.0, 0.1104, 0.3398, -0.25, 0.3506, 0.1436],
+    "fd3s": [0.0, 0.1729, 0.2607, -0.4697, 0.2949, -0.1836],
+    "fc3s": [0.0, -0.1133, -0.0166, 0.3008, 0.0176, 0.3594],
+    "gc8": [0.0, 0.3213, -0.1035, -0.1055, -0.085, -0.1162],
+    "bnr32": [0.0, 0.1484, 0.2344, 0.4268, 0.2715, -0.2422],
 }
 LOOPS = {
-    "engine-idle": 3.75, "engine-low": 3.0, "engine-drive": 3.0,
-    "engine-high": 4.0, "engine-coast": 3.0, "engine-intake": 4.0,
     "tire-scrub": 3.0, "tire-squeal": 3.0, "tire-front": 3.0, "tire-lock": 3.0,
-    "turbo-spool": 3.0, "road-air": 2.5,
+    "turbo-spool": 3.0, "road-air": 2.5, "road-roll": 3.0,
+    "road-gravel": 2.2, "road-water": 2.25,
 }
 CUES = ["shift", "overrun", "blowoff", "afterfire", "impact", "checkpoint", "go", "finish"]
-NEO_ENGINE = list(FIRING)
-TRUENO_ENGINE = [name.replace("engine-", "trueno-") for name in NEO_ENGINE]
-for original, trueno in zip(NEO_ENGINE, TRUENO_ENGINE):
-    FIRING[trueno] = FIRING[original]
-    LOOPS[trueno] = LOOPS[original]
-
-RIVALS = []
-for prefix in ("fd3s", "fc3s", "gc8", "bnr32"):
-    for original in NEO_ENGINE:
-        name = original.replace("engine-", prefix + "-")
-        FIRING[name] = FIRING[original]
-        LOOPS[name] = LOOPS[original]
-        ACOUSTIC_PHASE[name] = 0
-        RIVALS.append(name)
+FIRING, PHASE = {}, {}
+for prefix, offsets in ACOUSTIC_PHASE.items():
+    assert len(offsets) == len(LAYERS)
+    for (stem, (firing, duration)), offset in zip(LAYERS.items(), offsets):
+        name = f"{prefix}-{stem}"
+        FIRING[name] = firing
+        LOOPS[name] = duration
+        PHASE[name] = offset
+NEO_ENGINE = [name for name in FIRING if name.startswith("engine-")]
+TRUENO_ENGINE = [name for name in FIRING if name.startswith("trueno-")]
+RIVALS = [name for name in FIRING if not name.startswith(("engine-", "trueno-"))]
 
 
 def read_wav(path):
@@ -78,7 +78,7 @@ def loop_cut(raw, name):
     if name in FIRING:
         # The synth starts at 8 ms. Warm up for ten complete 720-degree
         # cycles of the common crank modulation, then align the pressure wave.
-        first = round(RATE * (0.008 + (40.74 + ACOUSTIC_PHASE[name]) / FIRING[name]))
+        first = round(RATE * (0.008 + (40.74 + PHASE[name]) / FIRING[name]))
         periods = LOOPS[name] * FIRING[name] / 40
         assert abs(periods - round(periods)) < 1e-8
     else:
@@ -162,7 +162,7 @@ def main():
     bank.add_argument("--engine-only", action="store_true", help="Render the engine, lift and shifter")
     bank.add_argument("--trueno", action="store_true", help="Render the naturally aspirated Trueno engine bank")
     bank.add_argument("--rivals", action="store_true", help="Render the four mountain rivals")
-    bank.add_argument("--turbo-tires", action="store_true", help="Render the turbo, tailpipe pops and tire voices")
+    bank.add_argument("--turbo-tires", action="store_true", help="Render turbo, tailpipe pops, tires and road")
     bank.add_argument("--only", choices=[*LOOPS, *CUES], help="Render a single named effect")
     args = parser.parse_args()
     sclang = os.environ.get("SCLANG") or shutil.which("sclang") or "/Applications/SuperCollider.app/Contents/MacOS/sclang"
@@ -182,7 +182,8 @@ def main():
         elif args.trueno:
             names = TRUENO_ENGINE
         elif args.turbo_tires:
-            names = [name for name in names if name.startswith("tire-") or name in ("turbo-spool", "blowoff", "afterfire")]
+            names = [name for name in names if name.startswith(("tire-", "road-"))
+                     or name in ("turbo-spool", "blowoff", "afterfire")]
         elif args.only:
             names = [args.only]
         DEST.mkdir(parents=True, exist_ok=True)

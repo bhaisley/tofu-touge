@@ -17,13 +17,24 @@ The table lists Japanese road-car specifications. Overall width excludes the mir
 
 The FD, blue two-door Subaru and V-spec II use Japanese trim-specific catalogue dimensions. The FC follows the late, two-seat Savanna and the period ∞ III specification. [Mazda Type R catalogue](https://gazoo.com/catalog/maker/MAZDA/EFINI_RX7/199112/2501590/) · [June 1990 Savanna catalogue](https://gazoo.com/catalog/maker/MAZDA/SAVANNA_RX7/198904/2502478/) · [Period Mazda ∞ brochures](https://minkara.carview.co.jp/userid/300038/car/194396/921600/photo.aspx) · [Subaru Type R catalogue](https://gazoo.com/catalog/maker/SUBARU/IMPREZA/199211/4501985/) · [Nissan V-spec II catalogue](https://gazoo.com/catalog/maker/NISSAN/SKYLINE/199308/1501403/)
 
-## Road cars beside the game models
+## Behind the wheel · v0.8.0
+
+![The four current cars from matching front and rear angles at Haruna](media/rival-bodywork.jpg)
+
+| Car | Body and running gear | Inside |
+| --- | --- | --- |
+| Mazda FD3S | The curved nose rolls down into two outer ducts. A single glazed hatch meets the narrower smoked light panel beneath a two-level wing. The silver 17-inch wheels have five large openings and seven small vents. [Mazda’s original FD](https://www2.mazda.com/en/100th/cars/detail_025_rx7.html) · [Mazdaspeed wing photographs](https://myeliteti.com/products/mazda-rx7-mazdaspeed-rear-wing) | The instrument hood blends into a curved centre stack. The tachometer sits in front of the driver. [Right-hand-drive Type R](https://classiccardb.com/mazda/580504-1992-mazda-rx-7-efini-type-r.html) |
+| Mazda FC3S | The upper door crease lines up with the rub strip. The tall glass hatch leads down to a spoiler on four supports, a dark lamp panel and a single left exhaust. The graphite wheels have eight spokes. [Savanna rear view](https://www.jdmautoimports.com/uploads/4/8/7/2/48720289/mazda-fc3s-rx7-jdm-auto-imports-llc-28_orig.png) · [Wheel references](https://www.maluzen.com/column/initialD.html) | A rectangular instrument binnacle, three drilled steering spokes, radio and equalizer distinguish the FC from the FD. [Series 5 interior](https://web.motormagazine.co.jp/_ct/17287229) |
+| Subaru GC8 | Long doors and broad rear pillars define the two-door shell. The model has rectangular fog covers, a divided scoop, a high rear wing and gold 16-inch wheels. [Japanese catalog](https://gazoo.com/catalog/maker/SUBARU/IMPREZA/199211/4501985/) | White dials, a padded MOMO wheel, red seat bolsters and blue-grey door cards follow the [Version V Type R](https://www.iconicauctioneers.com/1999-subaru-impreza-wrx-type-r-sti-version-v-limited-rec15147-5-bicester-0625). |
+| Nissan BNR32 | A longer roof runs into squared rear shoulders. Projectors, a bonnet lip, bumper ducts, four ring lamps and gunmetal five-spokes complete the car. [Nismo front details](https://www.iconicauctioneers.com/1990-nissan-skyline-rec11099-5-0322) · [Wheel references](https://www.maluzen.com/column/initialD.html) | Twin large dials sit behind the padded wheel. Three smaller gauges face the driver from the centre stack. [Nissan GT-R and V-spec II brochure](https://www.nengun.com/oem/nissan/skyline-gt-r-bnr32/skyline-gt-r-and-gt-r-v-spec-ii-february-1994-brochure) |
+
+## Road cars beside the v0.7.1 models
 
 ![Four real road cars beside matching camera angles of their playable counterparts in Tofu Touge](media/akina-rivals-reference.jpg)
 
 The left column shows full-size road cars. The right column shows the v0.7.1 garage at Haruna. On each car, the production shell sets the proportions and the corresponding *Initial D* build sets the aero, wheels and markings.
 
-| Car | What the comparison changed |
+| Car | Details in the earlier build |
 | --- | --- |
 | Keisuke’s FD3S | Mazda’s side elevation locates the axles and the ends of the roof and hatch. The model now has a shorter nose ahead of the front wheels, rounded fender returns, a deeper wraparound backlight and a concealed door handle. Keisuke’s tall wing and silver five-spokes come from his early Akina car. [Mazda’s 1991 brochure, page 21](https://www.nengun.com/oem/mazda/rx-7-fd3s/rx-7-november-1991-brochure) · [Volume-one character reference](https://www.aoshima-bk.co.jp/en/product/4905083056219/) |
 | Ryosuke’s FC3S | The large liftback, near-upright parked rear wiper and shallow spoiler give the FC its own rear silhouette. The low spoiler has four feet. Each rear lamp has separate red chambers, a vertical clear reversing lens and an amber outer end. The dished wheels have a polished lip and exposed fasteners. [Full-size Savanna](https://commons.wikimedia.org/wiki/File:Tuned_Mazda_SAVANNA_RX-7_%E2%88%9E_(E-FC3S)_rear.jpg) · [Volume-five Akina car](https://www.aoshima-bk.co.jp/en/product/4905083062494/) |
@@ -34,10 +45,10 @@ The garage test measures the loaded Three.js geometry at rest. Length includes f
 
 | Playable car | Rendered length × fender width × roof height (mm) | Measured wheelbase (mm) |
 | --- | --- | --- |
-| FD3S | 4,291 × 1,760 × 1,230 | 2,425 |
-| FC3S | 4,341 × 1,695 × 1,270 | 2,430 |
-| GC8 | 4,356 × 1,692 × 1,405 | 2,520 |
-| BNR32 | 4,544 × 1,761 × 1,355 | 2,615 |
+| FD3S | 4,295 × 1,760 × 1,230 | 2,425 |
+| FC3S | 4,335 × 1,690 × 1,270 | 2,430 |
+| GC8 | 4,350 × 1,690 × 1,405 | 2,520 |
+| BNR32 | 4,545 × 1,755 × 1,355 | 2,615 |
 
 ### Photograph credits
 
@@ -50,11 +61,11 @@ The comparison uses crops of the following photographs. Each crop carries its or
 
 ## Character builds
 
-**Keisuke’s FD3S** follows his yellow volume-one RX-7. A tall body-color wing rises above the curved hatch and smoked tail panel. The front air dam has paired outer ducts, and the RedSuns markings sit above the rear wheels. The game uses 17-inch silver five-spokes, working pop-ups and a change in the torque curve as the secondary turbo comes in. [Aoshima’s volume-one FD](https://www.aoshima-bk.co.jp/en/product/4905083056219/) · [Mazda’s third-generation RX-7 history](https://www2.mazda.com/en/100th/cars/detail_025_rx7.html)
+**Keisuke’s FD3S** follows his yellow volume-one RX-7. A tall body-color wing rises above the curved hatch and smoked tail panel. The front air dam has paired outer ducts, and the RedSuns markings sit above the rear wheels. The game uses vented silver 17-inch wheels, working pop-ups and a change in the torque curve as the secondary turbo comes in. [Aoshima’s volume-one FD](https://www.aoshima-bk.co.jp/en/product/4905083056219/) · [Mazda’s third-generation RX-7 history](https://www2.mazda.com/en/100th/cars/detail_025_rx7.html)
 
 **Ryosuke’s FC3S** follows his white volume-five Akina battle car. The bonnet duct, rectangular pop-ups, offset plate, dished wheels and low deck spoiler distinguish it from his brother’s FD. Its single-turbo engine develops less power, and the rear suspension adds a small load-dependent toe change. [Aoshima’s Akina battle FC](https://www.aoshima-bk.co.jp/en/product/4905083062494/) · [Mazda’s rotary history and engineering notes](https://filecache.mediaroom.com/mr5mr_mazdaca/210703/download/Mazda_Rotary%20Press_Information%202017.pdf)
 
-**Bunta’s GC8** uses the narrow two-door shell, a raised intake for the top-mounted intercooler, paired bonnet vents, round fog covers, gold five-spokes and a high rear wing. Its short five-speed and rear-biased center differential make it the easier of the two AWD cars to pull out of a tight bend. The game starts at 35% front drive and increases coupling as grip falls. [Fujimi’s Fujiwara Impreza](https://www.fujimimokei.com/item/items/4968728183817/sp/) · [Type R drivetrain registry entry](https://www.rover.infrastructure.gov.au/PublishedApprovals/SEVDetails/?id=bcc18447-884b-ec11-a304-fa28e243ca9c)
+**Bunta’s GC8** uses the narrow two-door shell, a raised intake for the top-mounted intercooler, paired bonnet vents, rectangular STi fog covers, gold five-spokes and a high rear wing. Its short five-speed and rear-biased center differential make it the easier of the two AWD cars to pull out of a tight bend. The game starts at 35% front drive and increases coupling as grip falls. [Fujimi’s Fujiwara Impreza](https://www.fujimimokei.com/item/items/4968728183817/sp/) · [Type R drivetrain registry entry](https://www.rover.infrastructure.gov.au/PublishedApprovals/SEVDetails/?id=bcc18447-884b-ec11-a304-fa28e243ca9c)
 
 **Nakazato’s BNR32** has the dark pearl finish, NightKids quarter-window script, NISMO-style twin-vent bumper, black chin, four circular rear lights and a single large exhaust outlet. Its model of ATTESA E-TS feeds up to half of the drive to the front axle in response to traction demand. A small speed-sensitive rear steering angle accompanies the longer, heavier chassis. [Aoshima’s Nakazato GT-R](https://www.aoshima-bk.co.jp/en/product/4905083200438/) · [Nissan’s R32 and its AWD system](https://www.nissan-global.com/EN/HERITAGE_COLLECTION/skyline_gt-r_1989.html)
 

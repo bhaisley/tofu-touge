@@ -12,7 +12,8 @@ function pointerChecks(){
   let captured=null,active=true;
   Object.assign(canvas,{clientWidth:1200,clientHeight:750,classList:{add(){},remove(){}},
     setPointerCapture:id=>{captured=id;},hasPointerCapture:id=>captured===id,releasePointerCapture:()=>{captured=null;}});
-  const orbit=new TougeChaseOrbit(canvas,()=>active);
+  let cockpit=false;
+  const orbit=new TougeChaseOrbit(canvas,()=>active,()=>cockpit);
   function pointer(name,x,y,props={}){
     const event=Object.assign(new Event(name,{cancelable:true}),
       {clientX:x,clientY:y,pointerId:1,pointerType:'mouse',button:0,buttons:1,...props});
@@ -34,6 +35,15 @@ function pointerChecks(){
   pointer('lostpointercapture',100,100);orbit.sample(1);assert.equal(orbit.sample(dt),null);
   pointer('pointerdown',0,0);active=false;pointer('pointermove',50,50);
   assert.equal(captured,null);assert.equal(orbit.sample(dt),null);
+
+  active=cockpit=true;
+  pointer('pointerdown',120,450);pointer('pointermove',900,0);
+  assert.equal(orbit.yaw,-1.42);assert.equal(orbit.pitch,-.53);
+  pointer('pointermove',-500,720);
+  assert.equal(orbit.yaw,1.42);assert.equal(orbit.pitch,.46);
+  pointer('pointerup',-500,720,{buttons:0});
+  orbit.sample(orbit.returnTime/2);assert(Math.abs(orbit.yaw-.71)<1e-9);
+  assert.equal(orbit.sample(1),null);assert.equal(captured,null);
 }
 
 function cameraChecks(){

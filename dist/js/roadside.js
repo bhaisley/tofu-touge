@@ -263,14 +263,14 @@
     return new T.CanvasTexture(c);
   }
 
-  function texturedFinish(filename,roughness,metalness,metres,relief) {
+  function texturedFinish(filename,roughness,metalness,metres) {
     const material=new T.MeshStandardMaterial({
       vertexColors:true,roughness,metalness,side:T.DoubleSide
     });
     new T.TextureLoader().load(artUrl(filename),map=>{
       map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;
       map.repeat.setScalar(1/metres);map.anisotropy=6;
-      material.map=map;material.bumpMap=map;material.bumpScale=relief;
+      material.map=map;
       material.needsUpdate=true;
     });
     return material;
@@ -309,6 +309,7 @@
           outgoingLight=mix(outgoingLight,localRadiance*vec3(.87,.91,.89),coverage*.94);
           #include <opaque_fragment>`);
     };
+    TougeFinish.surface(material,'lacquer',.005,.26,2.);
     return {material,uniforms};
   }
 
@@ -375,7 +376,9 @@
       }
       if(!target){
         const size=mobile?96:160;
-        target=new T.WebGLRenderTarget(size,size,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true});
+        const floating=TougeLighting.canFilterHDR(renderer);
+        target=new T.WebGLRenderTarget(size,size,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,
+          type:floating?T.HalfFloatType:T.UnsignedByteType,depthBuffer:true});
         target.texture.colorSpace=T.LinearSRGBColorSpace;
       }
       active=nearest;lastNight=night;previous=time;updating=true;lastCar.copy(carPosition);
@@ -396,18 +399,45 @@
     };
   }
 
+  // A projected conductor has subpixel coverage through most of a pass.
+  // Share the tangent at each sag knot so adjacent strips have no open seams.
+  function powerLineMaterial(){
+    const height={value:1},viewport=new T.Vector4();
+    const m=new T.MeshBasicMaterial({color:0x25282e,transparent:true,depthWrite:false,
+      opacity:.96,side:T.DoubleSide,forceSinglePass:true});
+    m.onBeforeRender=renderer=>{height.value=Math.max(1,renderer.getCurrentViewport(viewport).w);};
+    m.onBeforeCompile=shader=>{
+      shader.uniforms.cableHeight=height;
+      shader.vertexShader='attribute vec4 cable; uniform float cableHeight; varying vec3 cableEdge;\n'+
+        shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+          vec3 tangentView=mat3(modelViewMatrix)*cable.xyz;
+          vec2 d=tangentView.xy*gl_Position.w+mvPosition.xy*tangentView.z;
+          vec2 axis=vec2(-d.y,d.x)*inversesqrt(max(1.e-9,dot(d,d)));
+          float radius=clamp(.0058*cableHeight*projectionMatrix[1][1]/max(.1,gl_Position.w),.025,4.);
+          float offset=(radius+.65)*cable.w;
+          axis.x*=projectionMatrix[0][0]/projectionMatrix[1][1];
+          gl_Position.xy+=axis*offset*(2.*gl_Position.w/cableHeight);
+          cableEdge=vec3(offset,radius,1.)*gl_Position.w;`);
+      shader.fragmentShader='varying vec3 cableEdge;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+          vec2 span=cableEdge.xy/max(.001,cableEdge.z);
+          diffuseColor.a*=clamp(min(span.y+.5-abs(span.x),2.*span.y),0.,1.);
+          #include <opaque_fragment>`);
+    };
+    return m;
+  }
+
   function* buildRoadside(scene, course) {
     const fuji=course.mapId==='fuji';
     const group = new T.Group(); group.name = fuji?"Mikuni roadside":"Haruna roadside";
     const atlas=makeAtlas(fuji), tiles=atlas.regions;
     yield;
     const materials={
-      steel:texturedFinish("roadside-zinc.webp",.45,.68,.77,.0009),
+      steel:texturedFinish("roadside-zinc.webp",.45,.68,.77),
       farSteel:new T.MeshStandardMaterial({vertexColors:true,roughness:.49,metalness:.54,side:T.DoubleSide}),
       hardware:new T.MeshStandardMaterial({vertexColors:true,roughness:.40,metalness:.58,side:T.DoubleSide}),
-      concrete:texturedFinish("roadside-concrete.webp",.88,.015,1.32,.006),
-      timber:texturedFinish("roadside-cedar.webp",.70,.025,1.48,.004),
-      tile:texturedFinish("roadside-ceramic.webp",.39,.065,.91,.0017),
+      concrete:texturedFinish("roadside-concrete.webp",.88,.015,1.32),
+      timber:texturedFinish("roadside-cedar.webp",.70,.025,1.48),
+      tile:texturedFinish("roadside-ceramic.webp",.39,.065,.91),
       solid:new T.MeshStandardMaterial({vertexColors:true,roughness:.81,metalness:.055,side:T.DoubleSide}),
       lit:new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}),
       signs:new T.MeshStandardMaterial({map:atlas.texture,vertexColors:true,alphaTest:.35,roughness:.47,metalness:.06}),
@@ -415,8 +445,9 @@
         transparent:true,opacity:.20,depthWrite:false,side:T.FrontSide}),
       interior:new T.MeshBasicMaterial({color:0xe0d8c5,side:T.FrontSide}),
       glow:new T.MeshBasicMaterial({map:makeGlow(),vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.20,side:T.DoubleSide}),
-      wire:new T.LineBasicMaterial({color:0x30323b,transparent:true,opacity:.80})
+      wire:powerLineMaterial()
     };
+    TougeFinish.roadside(materials);
     if(!fuji)new T.TextureLoader().load(artUrl("tofu-workshop.webp"),map=>{
       map.colorSpace=T.SRGBColorSpace;map.anisotropy=7;
       materials.interior.map=map;materials.interior.needsUpdate=true;
@@ -437,7 +468,7 @@
     function section(s) {
       const i=Math.floor(Math.max(0,s)/sectionLength);
       if (!sections[i]) {
-        const b={wire:[]};
+        const b={wire:{positions:[],axes:[],indices:[]}};
         for(const key of Object.keys(materials))if(key!=="wire")b[key]=new Batch(mapped.has(key));
         sections[i]=b;
       }
@@ -540,13 +571,14 @@
     }
 
     function wire(a,b,sag,sectionS,steps=8) {
-      const data=section(sectionS).wire;
-      let last=a;
-      for(let k=1;k<=steps;k++){
-        const t=k/steps, point=a.clone().lerp(b,t);
-        point.y-=4*sag*t*(1-t);
-        data.push(last.x,last.y,last.z,point.x,point.y,point.z);
-        last=point;
+      const {positions,axes,indices}=section(sectionS).wire;
+      const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+      for(let k=0;k<=steps;k++){
+        const t=k/steps, x=a.x+t*dx, y=a.y+t*dy-4*sag*t*(1-t), z=a.z+t*dz;
+        const slope=dy-4*sag*(1-2*t), i=positions.length/3;
+        positions.push(x,y,z, x,y,z);
+        axes.push(dx,slope,dz,-1, dx,slope,dz,1);
+        if(k)indices.push(i-2,i-1,i,i,i-1,i+1);
       }
     }
     // Reinforced-concrete utility poles, porcelain pin insulators and service drops.
@@ -1075,10 +1107,12 @@
         if(key==="glow") mesh.renderOrder=1;
         group.add(mesh);
       }
-      if(b.wire.length){
+      if(b.wire.indices.length){
         const geom=new T.BufferGeometry();
-        geom.setAttribute("position",new T.Float32BufferAttribute(b.wire,3));
-        geom.computeBoundingSphere();const lines=new T.LineSegments(geom,materials.wire);
+        geom.setAttribute("position",new T.Float32BufferAttribute(b.wire.positions,3));
+        geom.setAttribute("cable",new T.Float32BufferAttribute(b.wire.axes,4));
+        geom.setIndex(b.wire.indices);
+        geom.computeBoundingSphere();const lines=new T.Mesh(geom,materials.wire);
         lines.name="Utility lines "+index;limitRange(lines,"wire");group.add(lines);
       }
     }
@@ -1096,7 +1130,8 @@
     let night=false;
     group.userData.setNight=value=>{
       night=value;climb.visible=night;pools.forEach(p=>{p.visible=night;p.intensity=0;});
-      materials.glow.opacity=night?.38:.20;
+      materials.glow.opacity=night?.15:.065;
+      materials.lit.color.setScalar(night?2.65:1.25);
       materials.interior.color.setHex(night?0xf5c896:0xe0d8c5);
       mirrorProfile.uniforms.localReady.value=0;
     };

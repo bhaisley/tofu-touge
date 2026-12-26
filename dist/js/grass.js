@@ -82,7 +82,7 @@
       return mix(forestTint,forestTint*.68+vec3(.33,.37,.32),cover);
     }
   `;
-  const surfaceShader=renderer=>(renderer.capabilities.maxTextures<12?'\n#define TUFT_COMPACT\n':'')+groundSource;
+  const surfaceShader=renderer=>(renderer.capabilities.maxTextures<13?'\n#define TUFT_COMPACT\n':'')+groundSource;
 
   // Tufts grow in broken runs out of the wheel-worn shoulder, and then in
   // broader colonies on sunlit banks. The shop yard and shrine steps have
@@ -159,5 +159,6 @@
     do {result=steps.next();} while(!result.done);
     return result.value;
   }
-  window.TougeGrass={habitat,coverAt,surfaceMaps,surfaceShader,scatter,scatterSteps,fineDetailLayer:1};
+  function releaseMaps(){if(maps)for(const u of Object.values(maps))u.value.dispose();}
+  window.TougeGrass={releaseMaps,habitat,coverAt,surfaceMaps,surfaceShader,scatter,scatterSteps,fineDetailLayer:1};
 })();

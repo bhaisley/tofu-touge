@@ -15,7 +15,7 @@
       value => /^(fuji-)?(downhill|uphill)$/.test(value)
     ) || 'downhill';
   </script>
-  <link rel="stylesheet" href="style.css?v=0.7.0">
+  <link rel="stylesheet" href="style.css?v=0.8.0">
 </head>
 <body data-state="menu">
   <div id="viewport"><canvas id="world" aria-label="Haruna Pass driving view"></canvas></div>
@@ -70,12 +70,12 @@
   <section id="walkaround" aria-label="Vehicle walkaround" hidden>
     <div class="car-caption">
       <div class="course-picker garage-picker" role="group" aria-label="Select your car">
-        <button type="button" data-vehicle="neo86" aria-pressed="true">GR86 · NEO86</button>
-        <button type="button" data-vehicle="ae86" aria-pressed="false">AE86 · Trueno</button>
-        <button type="button" data-vehicle="fd3s" aria-pressed="false">FD3S · RX-7</button>
-        <button type="button" data-vehicle="fc3s" aria-pressed="false">FC3S · Savanna</button>
-        <button type="button" data-vehicle="gc8" aria-pressed="false">GC8 · Impreza</button>
-        <button type="button" data-vehicle="bnr32" aria-pressed="false">R32 · GT-R</button>
+        <button type="button" data-vehicle="neo86" aria-pressed="true">GR86<span> · NEO86</span></button>
+        <button type="button" data-vehicle="ae86" aria-pressed="false">AE86<span> · Trueno</span></button>
+        <button type="button" data-vehicle="fd3s" aria-pressed="false">FD3S<span> · RX-7</span></button>
+        <button type="button" data-vehicle="fc3s" aria-pressed="false">FC3S<span> · Savanna</span></button>
+        <button type="button" data-vehicle="gc8" aria-pressed="false">GC8<span> · Impreza</span></button>
+        <button type="button" data-vehicle="bnr32" aria-pressed="false">R32<span> · GT-R</span></button>
       </div>
       <h2 id="garage-car">Toyota GR86 <small>NEO86</small></h2>
       <p id="garage-spec">Widebody conversion · Turbocharged · Rear-wheel drive</p>
@@ -84,6 +84,7 @@
     <div class="car-actions">
       <button id="orbit-left" class="top-button square" aria-label="Rotate car view left">‹</button>
       <button id="orbit-right" class="top-button square" aria-label="Rotate car view right">›</button>
+      <button id="car-cabin" class="secondary" aria-keyshortcuts="C" title="Switch cabin view (C)" hidden>Interior</button>
       <button id="car-back" class="secondary">Back</button>
     </div>
   </section>
@@ -113,32 +114,36 @@
   <noscript>Enable JavaScript to drive Tofu Touge.</noscript>
   <script defer src="vendor/three.min.js"></script>
   <script defer src="js/course.js"></script>
-  <script defer src="js/rivals.js?v=0.7.1"></script>
+  <script defer src="js/rivals.js?v=0.8.0"></script>
   <script defer src="js/drive.js?v=0.7.0"></script>
   <script defer src="js/pose.js?v=0.7.0"></script>
-  <script defer src="js/neo-view.js"></script>
+  <script defer src="js/neo-view.js?v=0.8.0"></script>
   <script defer src="js/radio.js?v=0.5.0"></script>
-  <script defer src="js/audio.js?v=0.7.0"></script>
+  <script defer src="js/audio.js?v=0.8.0"></script>
   <script defer src="js/run-events.js?v=0.6.0"></script>
-  <script defer src="js/run-visuals.js?v=0.7.1"></script>
-  <script defer src="js/game.js?v=0.7.0"></script>
-  <script defer src="js/car.js"></script>
-  <script defer src="js/neo-body.js?v=0.7.2"></script>
-  <script defer src="js/neo-fascias.js?v=0.7.2"></script>
-  <script defer src="js/neo-wheels.js"></script>
-  <script defer src="js/ae86.js?v=0.7.2"></script>
-  <script defer src="js/rival-models.js?v=0.7.2"></script>
-  <script defer src="js/neo-occlusion.js?v=0.7.2"></script>
-  <script defer src="js/grass.js?v=0.5.0"></script>
-  <script defer src="js/forest.js?v=0.5.0"></script>
-  <script defer src="js/roadside.js"></script>
-  <script defer src="js/lighting.js?v=0.5.0"></script>
-  <script defer src="js/pass-reflections.js?v=0.4.2"></script>
-  <script defer src="js/wet-road.js?v=0.5.0"></script>
+  <script defer src="js/run-visuals.js?v=0.8.0"></script>
+  <script defer src="js/game.js?v=0.8.0"></script>
+  <script defer src="js/car.js?v=0.8.0"></script>
+  <script defer src="js/neo-cockpit.js?v=0.8.0"></script>
+  <script defer src="js/neo-body.js?v=0.8.0"></script>
+  <script defer src="js/neo-fascias.js?v=0.8.0"></script>
+  <script defer src="js/neo-wheels.js?v=0.8.0"></script>
+  <script defer src="js/ae86.js?v=0.8.0"></script>
+  <script defer src="js/rival-cabins.js?v=0.8.0"></script>
+  <script defer src="js/rival-models.js?v=0.8.0"></script>
+  <script defer src="js/neo-occlusion.js?v=0.8.0"></script>
+  <script defer src="js/finishes.js?v=0.8.0"></script>
+  <script defer src="js/grass.js?v=0.8.0"></script>
+  <script defer src="js/forest.js?v=0.8.0"></script>
+  <script defer src="js/roadside.js?v=0.8.0"></script>
+  <script defer src="js/lighting.js?v=0.8.0"></script>
+  <script defer src="js/pass-reflections.js?v=0.8.0"></script>
+  <script defer src="js/wet-road.js?v=0.8.0"></script>
   <script defer src="js/spray.js"></script>
   <script defer src="js/rock-cuts.js"></script>
   <script defer src="js/drift-effects.js"></script>
-  <script defer src="js/fuji.js?v=0.5.0"></script>
-  <script defer src="js/world.js?v=0.7.2"></script>
+  <script defer src="js/fuji.js?v=0.8.0"></script>
+  <script defer src="js/film.js?v=0.8.0"></script>
+  <script defer src="js/world.js?v=0.8.0"></script>
 </body>
 </html>

@@ -4,6 +4,22 @@ A Three.js drift game on two Japanese mountain passes. Choose from six cars, fro
 
 **[Play in your browser](https://bhaisley.github.io/tofu-touge/)** · [Download the offline game](https://github.com/bhaisley/tofu-touge/releases/latest/download/Tofu-Touge.html) · [Watch the full downhill run](https://bhaisley.github.io/tofu-touge/docs/media/haruna-full-run.mp4)
 
+## Behind the wheel · v0.8.0
+
+**[Explore the six cars](https://bhaisley.github.io/tofu-touge/docs/garage/)** · [Watch the garage tour](https://bhaisley.github.io/tofu-touge/docs/media/garage-tour.mp4) · [Get the release](https://github.com/bhaisley/tofu-touge/releases/tag/v0.8.0)
+
+[![Passenger-side view of the six right-hand-drive cabins at Haruna](docs/media/garage-interiors.jpg)](https://bhaisley.github.io/tofu-touge/docs/garage/)
+
+Select **Garage → Interior** to look around the parked car. The Trueno has a two-tone burgundy dash, striped seats and analog instruments. The RX-7s, Impreza and Skyline have new body profiles, wheels, glass, lights and individually modeled cabins. The NEO86 keeps its widebody and flat rear wing. [See the four revised cars from both ends](docs/media/rival-bodywork.jpg)
+
+On the road, press **C** three times from Chase to enter **Cockpit**. Watch the wheel, gloves, speedometer and rev counter as you countersteer. Drag with the left mouse button to look across the dashboard or check a mirror. Release to look forward again. **C** once more returns to Chase.
+
+The six cars now have revised bodywork, materials and individual engine mixes. Drive Haruna at dawn to see the trees reflected in the roof and the wet road. On Mikuni Ascent, watch the headlight beams, plate lights and blue-hour reflections. The pause menu includes a motion blur switch on supported displays.
+
+Use the gallery divider to compare the cars before and after this update. Choose **Cockpit** to compare day and night. **Watch tour** jumps to the selected car in a 54-second video with engine and tire audio. The driving clips use scripted steering, throttle, brake and handbrake inputs with the game’s physics. [Download the full-quality tour](https://github.com/bhaisley/tofu-touge/releases/download/v0.8.0/Garage-tour.mp4)
+
+The game uses a scene-linear HDR renderer, a lighter path for touch devices and a direct rendering fallback. [Rendering notes, photo references and test commands](docs/rendering.md) cover the visual changes, audio system and hardware checks. Rebuild the offline game with `python3 tools/standalone.py`.
+
 ## Six-car garage · v0.7.2
 
 [![All six playable cars photographed from the rear at Haruna](docs/media/haruna-garage.jpg)](https://bhaisley.github.io/tofu-touge/docs/fleet/)
@@ -99,6 +115,8 @@ Open the browser edition or download **Tofu-Touge.html** and open it in a browse
 
 Open **Garage** on the title screen to inspect and choose any of the six cars. You can also switch cars with the arrow beside the garage tile. Your selection carries into the race and is remembered on your next visit. On Mikuni the car parks by Panorama-dai. Drag or use the arrow keys to orbit, and scroll, pinch, or press + / − to zoom. The right stick rotates the view on a standard gamepad. **Back** or Escape returns to the menu. [NEO86 rear and flat spoiler](playtest/neo86-kit-rear.jpg) · [Rear glass close-up](playtest/neo86-rear-glass.jpg) · [Walkaround photographs](playtest/neo86-walkaround.jpg)
 
+In **Garage**, switch between **Interior** and **Exterior** with the on-screen button, **C** or **Y** on a standard controller. In a run, the camera order is Chase → Low Chase → Bonnet → Cockpit. The pause menu also has a camera switch.
+
 While driving in **Chase** or **Low Chase**, hold the left mouse button and drag to look around the car. Drag sideways for a full orbit and vertically to change the viewing angle. Release the button to ease back behind the car. You can keep steering, accelerating and drifting throughout.
 
 Open **Radio** to audition any track and select the music for your run. The nine songs play in sequence. Press **N** or **D-pad right** to skip while driving. Opening the radio mid-run pauses the car and keeps the music playing. **Radio** and **Pause** both have separate **Sound effects** and **Music** sliders. The game remembers your levels, selected course and song between visits.
@@ -125,7 +143,7 @@ The GR86 and the pass are authored in JavaScript. Toyota publishes a 2,575 mm wh
 
 The white NEO86 show car guided the short deck, flat upper blade, hooked tail lamps and black TOYOTA garnish. In the model the central 1.21 m of the blade shares one height, and the end bevels meet the quarters. The center stop lamp sits under the lip. A single high plate mount takes the black NEO86 exhibition plate in the garage and the Gunma registration during deliveries. The black apron wraps behind both rear wheels around twin exhaust tips. Trees and sky openings reflect across the pearl body and glossy black trim as the car turns. [Matched in-game rear views](playtest/neo86-kit-rear.jpg)
 
-The modeled rear glass measures about 1.21 m at its widest. The straight line from the center of the roof edge to the center of the sill is 0.75 m long and drops 0.19 m. The target outline comes from photographs. Toyota’s stock rear track supplied the scale for the straight-rear view, and a high rear-quarter view located the glass relative to the wheels. The lower edge bows toward the trunk and its corners meet the painted pillars. The cage diagonal clears the back of the driver’s headrest by 74 mm. The game’s widened wheel tracks measure 1.756 m front and 1.798 m rear. With the wheels straight, the sidewalls sit about 11 mm inside the front flare crowns and 13 mm inside the rear crowns. [Toyota Japan catalog, rear-quarter view](https://toyota.jp/pages/contents/request/webcatalog/86/gr86_main.pdf#page=6) · [Rear glass comparison](playtest/neo86-rear-glass.jpg) · [Wheel detail](playtest/haruna-detail-update.jpg)
+The modeled rear glass measures about 1.225 m at its widest. The straight line from the center of the roof edge to the center of the sill is 0.738 m long and drops 0.189 m. The target outline comes from photographs. Toyota’s stock rear track supplied the scale for the straight-rear view, and a high rear-quarter view located the glass relative to the wheels. The lower edge bows toward the trunk and its corners meet the painted pillars. The cage diagonal clears the back of the driver’s headrest by 74 mm. The game’s widened wheel tracks measure 1.756 m front and 1.798 m rear. With the wheels straight, the sidewalls sit about 11 mm inside the front flare crowns and 13 mm inside the rear crowns. [Toyota Japan catalog, rear-quarter view](https://toyota.jp/pages/contents/request/webcatalog/86/gr86_main.pdf#page=6) · [Rear glass comparison](playtest/neo86-rear-glass.jpg) · [Wheel detail](playtest/haruna-detail-update.jpg)
 
 The soundtrack was composed and rendered locally with YuE2. The radio crossfades on the Web Audio clock and keeps the current song and the next song decoded. All nine tracks are included in the offline HTML. [Night Delivery production notes](sound/music/night-delivery.md) · [Haruna scores and lyrics](sound/music/haruna-radio.md) · [Mikuni scores and lyrics](sound/music/mikuni-radio.md)
 
@@ -141,9 +159,9 @@ The soundtrack was composed and rendered locally with YuE2. The radio crossfades
 | [Myojin Redline](dist/assets/music/myojin-redline.mp3) | Shamisen and taiko festival rock | 140 BPM |
 | [Hirano After Hours](dist/assets/music/hirano-after-hours.mp3) | Late-night Japanese jazz fusion | 102 BPM |
 
-Each car has six original engine layers synthesized in SuperCollider. The cars share tire, road and event sounds. On the turbocharged NEO86, pressure builds with sustained throttle and engine speed, up to 0.35 bar. Lifting or upshifting under boost vents the blow-off valve. A hot exhaust can pop on the throttle cut, with a brief flame at each outlet. Front-tire scrub, rear breakaway and handbrake lock have separate voices. The editable synthesis code is in `sound/sfx/`. [Artwork and material credits](art-direction.md)
+Each car has six original engine layers synthesized in SuperCollider. Tire sound follows front and rear slip, lockup and wheel speed. The road mix follows each wheel over asphalt, water and gravel. The exhaust, induction, turbo and wall reflections change with the camera. On the turbocharged NEO86, pressure builds with sustained throttle and engine speed, up to 0.35 bar. Lifting or upshifting under boost vents the blow-off valve. A hot exhaust can pop on the throttle cut, with a brief flame at each outlet. Front-tire scrub, rear breakaway and handbrake lock have separate voices. The editable synthesis code is in `sound/sfx/`. [Artwork and material credits](art-direction.md)
 
-The turbo whistle rises as boost builds, then settles under the engine at sustained throttle. Hear the same bonnet-view acceleration twice at matched engine and master levels. The original mix plays first and the revised mix begins at 8.6 seconds. [Hear the comparison](https://bhaisley.github.io/tofu-touge/playtest/turbo-bonnet-comparison.m4a)
+The turbo whistle rises as boost builds, then settles under the engine at sustained throttle. An earlier mix comparison plays the same bonnet-view acceleration twice at matched engine and master levels. The original mix plays first and the revised mix begins at 8.6 seconds. [Hear the comparison](https://bhaisley.github.io/tofu-touge/playtest/turbo-bonnet-comparison.m4a)
 
 The NEO86 uses original synthesized exhaust recordings at 960, 2,400, 3,600 and 6,600 RPM, with separate intake and closed-throttle sounds. Its six layers follow the four-cylinder firing cycle through shifts. The exterior exhaust was tuned against the parked and departing car in noplansco’s mountain run. The onboard section informed the fuller low mids in bonnet view. Passing a stone retaining wall adds one short reflection on that side of the road. [Parked and pulling away at 0:43](https://www.youtube.com/watch?v=sBC2tZZuXr0&t=43s) · [Onboard at 1:22](https://www.youtube.com/watch?v=sBC2tZZuXr0&t=82s) · [Exterior pass at 1:30](https://www.youtube.com/watch?v=sBC2tZZuXr0&t=90s)
 
@@ -159,7 +177,7 @@ Run `node tools/check-activities.cjs` for a clean lesson attempt, a grip-only at
 
 For the first-time-driver playtest, open the hairpin lesson for each new driver and count the attempt on which **Clean drift** first appears. The target is four of five drivers within three attempts.
 
-Run `node tools/check-chase-orbit.cjs` to check mouse capture, release and camera clearance during a slide in either direction of the pass.
+Run `node tools/check-chase-orbit.cjs` to check mouse capture, release, cockpit pan limits and chase-camera clearance during a slide in either direction of the pass.
 
 Run `node tools/check-forest.cjs` to verify vegetation placement and visibility on both passes. With Playwright and Chromium, `node tools/check-startup.cjs` exercises both starts, cancellation and recovery after WebGL context loss. Pass it the served game URL to also check the menu with a delayed graphics download.
 
