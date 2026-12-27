@@ -142,7 +142,7 @@
       roughnessMap:rubber.packed,roughness:1,metalness:0,envMapIntensity:.7
     });
     materials.wheel=new T.MeshPhysicalMaterial({
-      color:0xc2c9d3,vertexColors:true,roughness:.52,roughnessMap:casting,metalness:.65,
+      color:0xd7d3ca,vertexColors:true,roughness:.49,roughnessMap:casting,metalness:.65,
       bumpMap:casting,bumpScale:.00013,clearcoat:.11,clearcoatRoughness:.45
     });
     materials.metal=new T.MeshStandardMaterial({vertexColors:true,roughness:.30,metalness:.76});
@@ -207,13 +207,13 @@
     // A narrow turned edge catches a separate highlight at the tire bead.
     lathe(b,'wheel',[[-.107,.201],[-.111,.216],[-.109,.227],[-.100,.232],
       [.106,.232],[.115,.2318],[.119,.2309]],0x63635e,72);
-    lathe(b,'metal',[[.119,.2309],[.1202,.2301],[.1205,.2292],[.1204,.2285]],0x898880,72);
+    lathe(b,'metal',[[.119,.2309],[.1202,.2301],[.1205,.2292],[.1204,.2285]],0xc0bcb4,72);
     lathe(b,'wheel',[[.1204,.2285],[.1198,.2274],[.118,.2265],[.111,.2256],
       [.105,.2242],[.102,.2228],[.0998,.2205],[.0995,.2184],[.0991,.2172],
       [.0966,.2155],[.091,.2143],[.084,.2122],[.082,.2108],[.0815,.2088],
       [.0813,.2063],[.0801,.2047],[.0775,.2030],[.071,.2004],[.060,.1950],
       [.053,.1890],[.050,.1852],[.0492,.1821],[.048,.1805],[.045,.1794],
-      [.034,.1790],[.018,.1800],[-.089,.1958],[-.105,.1990],[-.107,.201]],0x76756f,72);
+      [.034,.1790],[.018,.1800],[-.089,.1958],[-.105,.1990],[-.107,.201]],0x8a8983,72);
 
     const bolts=Array.from({length:5},(_,i)=>polar(0,.049,i*tau/5));
     const hubEdge=a=>.0725+.008*((1-Math.cos(8*a))*.5)**.78;

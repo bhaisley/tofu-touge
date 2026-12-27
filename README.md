@@ -4,9 +4,21 @@ A Three.js drift game on two Japanese mountain passes. Choose from six cars, fro
 
 **[Play in your browser](https://bhaisley.github.io/tofu-touge/)** · [Download the offline game](https://github.com/bhaisley/tofu-touge/releases/latest/download/Tofu-Touge.html) · [Watch the full downhill run](https://bhaisley.github.io/tofu-touge/docs/media/haruna-full-run.mp4)
 
+## Six new silhouettes · v0.8.1
+
+**[Compare all six cars](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior)** · [Watch the 54-second film](https://bhaisley.github.io/tofu-touge/docs/media/exterior-tour.mp4) · [Get v0.8.1](https://github.com/bhaisley/tofu-touge/releases/tag/v0.8.1)
+
+[![The six revised cars at Haruna, including the single wing on the yellow RX-7 and the sharper white Savanna](docs/media/exterior-lineup.jpg)](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior)
+
+Start with the [NEO86 in profile](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#neo86/roofSide). Drag the divider across the base of the windshield to see how the glass now flows into the roof. The [Trueno](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#ae86/windscreen) keeps its upright stance, with the upper edge of the windshield 26 mm lower. The [yellow RX-7](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#fd3s/inspectRear) carries one high blade between upright fins. The [white RX-7](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#fc3s/ortho) has a flatter roof, crisper wheel arches and a swept rear pillar.
+
+Switch between the [Impreza](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#gc8/roofSide) and [Skyline](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#bnr32/roofSide) at the same angle to see how the roof crowns differ. Each car keeps its driving position, handling, sound and records. [Measurements and photo references](docs/bodywork.md)
+
+**Watch tour** starts at the selected car. Each chapter pairs a walkaround with a drift on Haruna or Mikuni. The footage uses scripted controls, the game’s physics and its own engine and tire sounds. [Download the full-quality film](https://github.com/bhaisley/tofu-touge/releases/download/v0.8.1/Tofu-Touge-Exterior.mp4)
+
 ## Behind the wheel · v0.8.0
 
-**[Explore the six cars](https://bhaisley.github.io/tofu-touge/docs/garage/)** · [Watch the garage tour](https://bhaisley.github.io/tofu-touge/docs/media/garage-tour.mp4) · [Get the release](https://github.com/bhaisley/tofu-touge/releases/tag/v0.8.0)
+**[Explore the cabins](https://bhaisley.github.io/tofu-touge/docs/garage/)** · [Watch the garage tour](https://bhaisley.github.io/tofu-touge/docs/media/garage-tour.mp4) · [Get the release](https://github.com/bhaisley/tofu-touge/releases/tag/v0.8.0)
 
 [![Passenger-side view of the six right-hand-drive cabins at Haruna](docs/media/garage-interiors.jpg)](https://bhaisley.github.io/tofu-touge/docs/garage/)
 
@@ -183,7 +195,7 @@ Run `node tools/check-forest.cjs` to verify vegetation placement and visibility 
 
 With Playwright and Chromium installed, `node tools/check-radio.cjs` exercises the offline song picker, measures audible output from all nine tracks, and checks crossfades, rapid skips, pause and resume, and the saved selection. `node tools/check-touch.cjs` drives both stages and checks phone layouts, simultaneous touches, legacy records and the independent volume controls. Set `CHROME_BIN` to use an existing Chromium installation.
 
-Run `node tools/check-backlight.cjs` to measure the glass, cage clearance and flat spoiler, trace the two-tone finish behind both wheels, verify the plate mounting and check all three brake lights in both chase cameras. Run `node tools/check-passes.cjs` to check both Mikuni starts, the Hirano ridge at two zoom levels, moving reflections on Lake Yamanaka, and map switching. Add `--webgl1` to exercise the older renderer. Run `node tools/check-garage.cjs` to exercise car selection, persistence, restarting a run and graphics-context recovery.
+Run `node tools/check-backlight.cjs` to measure the glass, cage clearance and flat spoiler, trace the two-tone finish behind both wheels, verify the plate mounting and check all three brake lights in both chase cameras. Run `node tools/check-passes.cjs` to check both Mikuni starts, the Hirano ridge at two zoom levels, moving reflections on Lake Yamanaka, and map switching. Add `--webgl1` to exercise the older renderer. Run `node tools/check-garage.cjs` to measure windshield curvature and check the two RX-7 spoilers, car selection, cockpit visibility, steering, persistence, restarts and graphics recovery.
 
 ## Production decisions
 

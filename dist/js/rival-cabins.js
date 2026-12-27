@@ -857,15 +857,18 @@
 
       // Span the curved scuttle, crest and lower crash pad with continuous
       // strips. Keep the water cup mount level and clear of the glass.
-      const H=c.top(h.cabin[0],0)[1],cup=[.055,H-.008,h.cabin[0]+.162];
+      const H=c.top(h.cabin[0],0)[1],cup=[.055,H-.008,h.cabin[0]+(fc?.219:.162)];
       const zDash=fc?-.510:-.564;
       const fascia=(q,v)=>{
         const p=roof(0,q*.966),lift=q*q;
         const x=p[0],y=H-.008-.017*lift,span=zDash+.047*lift;
+        // The FC's centre pad overhangs the vents so the whole cup
+        // holder sits level and the rim clears the raked windscreen.
+        const padOverhang=fc?.078*(1-THREE.MathUtils.smoothstep(Math.abs(q),.12,.27)):0;
         const stations=[
           shift(p,0,-.018,.015),[x,y,h.cabin[0]+.083+.083*lift],
-          [x,y,fc?span-.023:h.cabin[0]+.200+.063*lift],[x,y-.003,span-(fc?.014:.047)],
-          [x,y-.018,span-(fc?.006:.012)],[x,y-.041,span],[x,y-.123,span+.002],
+          [x,y,fc?span-.023+padOverhang:h.cabin[0]+.200+.063*lift],[x,y-.003,span-(fc?.014:.047)+padOverhang],
+          [x,y-.018,span-(fc?.006:.012)+.89*padOverhang],[x,y-.041,span],[x,y-.123,span+.002],
           [x,y-.170,span-.017],[x,y-.254,span-.076],[x,y-.282,h.cabin[0]+.075]
         ];
         return point(stations,v);
@@ -1066,10 +1069,15 @@
       pad(lamp,.157,.070,.014,.013,liner);
       pad((x,y,z)=>lamp(x-.010,y,z+.002),.104,.052,.006,.006,0xbab49f);
       pad((x,y,z)=>lamp(x+.055,y,z+.004),.015,.027,.010,.003,ash);
-      const mirror=[0,s.height-(fc?.135:.111),fc?-.119:-.204];
-      pad(plane(mirror),.212,.064,.027,.011,black,'trim',true);
-      pad(plane(shift(mirror,0,0,.002)),.195,.049,.010,.006,0x849091,'mirrors');
-      rod(b,'trim',shift(mirror,0,.019,0),shift(mirror,0,fc?.074:.070,fc?.085:.066),.008,black,6);
+      const mirror=fc?[.012,1.107,-.084]:[0,s.height-.111,-.204];
+      const glassPlane=z=>plane(shift(mirror,0,0,z),0,fc?.245:0);
+      pad(glassPlane(0),.212,.064,.027,.011,black,'trim',true);
+      pad(glassPlane(.002),.195,.049,.010,.006,0x849091,'mirrors');
+      if(fc){
+        const boss=shift(roof(1.018,0),0,-.013,0);
+        rod(b,'trim',shift(mirror,0,.019,0),shift(boss,0,-.013,0),.008,black,7);
+        rod(b,'trim',shift(boss,0,-.017,0),boss,.018,black,10);
+      }else rod(b,'trim',shift(mirror,0,.019,0),shift(mirror,0,.070,.066),.008,black,6);
       return cup;
     }
 

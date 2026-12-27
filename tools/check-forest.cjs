@@ -29,6 +29,7 @@ require('../dist/js/finishes.js');
 require('../dist/js/grass.js');
 require('../dist/js/rock-cuts.js');
 require('../dist/js/forest.js');
+require('../dist/js/pass-reflections.js');
 require('../dist/js/world.js');
 
 function collect(group,course) {

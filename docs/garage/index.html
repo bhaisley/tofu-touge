@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c1013"><title>Tofu Touge · Garage comparison</title>
-<meta name="description" content="Compare all six cars in Tofu Touge, inspect their dashboards and watch each car drift a hairpin.">
+<meta name="description" content="Compare the bodywork, glass and cabins of all six Tofu Touge cars and watch them drift on Haruna and Mikuni.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='9' fill='%23f26743'/%3E%3Cpath d='m8 47 21-32 10 16 5-7 13 23H45L34 31l-4 6-2-4-9 14z' fill='%2310191d'/%3E%3C/svg%3E">
 <style>
 @font-face{font-family:Display;src:url('../../dist/assets/fonts/BarlowCondensed-BlackItalic.woff2') format('woff2');font-display:swap}
@@ -77,6 +77,10 @@ h1{margin:0 0 7px;text-transform:uppercase;font:clamp(38px,3.35vw,62px)/.98 Disp
 .arrows button:hover{border-color:#89979e}
 footer{border-top:1px solid var(--line);padding:16px 0 0;margin-top:20px;color:#91a1a8;font-weight:500;font-size:10px;line-height:1.6}
 footer span+span{margin-left:14px}
+footer a{color:#ff8868;display:inline-flex;align-items:center;min-height:40px}
+footer a:hover{text-decoration:underline}
+footer>span:first-child{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px}
+@media(max-width:490px){footer>span:first-child{width:100%;justify-content:space-between}}
 body.focus{overflow:hidden}
 .focus .main{position:fixed;inset:0;background:#07090a;z-index:8;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:0;padding:12px}
 .focus .canvas{width:min(97vw,calc((100dvh - 99px) * 1.6667))}
@@ -188,7 +192,7 @@ dialog .labelbar span{margin-right:auto}
 <div class="lenses" id="views" role="group" aria-label="Camera angles"></div></div>
 </aside>
 </main>
-<footer><span>v0.8.0 &nbsp; / &nbsp; Haruna Pass &nbsp; / &nbsp; Three.js</span><span>1–6 &nbsp; Car &nbsp; · &nbsp; [ ] &nbsp; Angle &nbsp; · &nbsp; F &nbsp; Enlarge</span></footer>
+<footer><span><span id="edition">Cabins · v0.8.0</span><a id="other" href="?exterior">Compare exteriors →</a></span><span>1–6 &nbsp; Car &nbsp; · &nbsp; [ ] &nbsp; Angle &nbsp; · &nbsp; F &nbsp; Enlarge</span></footer>
 </div>
 <dialog id="theater" aria-label="Garage tour">
  <div class="labelbar"><span id="chapter">Garage tour</span><small>1080P &nbsp;·&nbsp; 60 FPS &nbsp;·&nbsp; 00:54</small><button type="button" id="exit" aria-label="Close video"><svg viewBox="0 0 24 24"><path d="M5 5L19 19 M5 19L19 5"/></svg></button></div>
@@ -216,8 +220,57 @@ const models=[
   body:'The existing wide arches, hooked rear lights and flat spoiler stay in place. The changes are mainly inside, behind the glass and below the dash.',
   inside:'A digital speed readout and rev band sit behind the multifunction wheel. Look around the center stack for the navigation screen, temperature dials, shifter and red stitching.'}
 ];
-const views=[['passenger','Interior'],['pilot','Cockpit'],['inspectFront','Front'],['rear','Rear'],['compareSide','Profile'],['detailWheel','Wheel'],['noseDetail','Nose'],['detail','Tail'],['windscreen','Windshield'],['chase0','Chase']];
+const exterior=new URLSearchParams(location.search).has('exterior');
+const bodywork={
+ ae86:{
+  shape:'The Trueno keeps its upright hatch and level roof. The top of the windshield sits 26 mm lower, and the new slim rain guards follow the straight side glass.',
+  bow:['21.2','5.4'],
+  front:'Look for the folding mirrors, two washer jets, narrow wiper arms and yellow fog lamps on separate brackets below the bumper.',
+  rear:'The rear wiper parks on the other side of the tinted hatch. The burgundy headliner and center pillar trim now sit inside the shell.'},
+ fd3s:{
+  shape:'The yellow RX-7 has a low, continuous arc from the hood to the hatch. Its side windows taper to a rounded point just ahead of the rear fenders.',
+  bow:['22.5','8.9'],
+  front:'The glass blends into the roof above slim black seals. The curved nose, pop-up lamps and silver five-hole wheels follow the early Type R.',
+  rear:'One high blade spans two upright endplates. Look for the mounting pads on the curved hatch, the parked wiper and the rolled lip of the exhaust.'},
+ fc3s:{
+  shape:'The white RX-7 has a straighter roof, a swept rear pillar and a crisp crease where the flared fenders meet the doors. Compare its angular profile with the yellow FD.',
+  bow:['27.7','7.0'],
+  front:'The sharper hood folds around a raised intake. The mirrors now sit clear of the side glass, and the deeper front apron meets the wheel arches.',
+  rear:'The rear pillars lean into a broad glass liftback. A shallow white spoiler on four supports sits above the dark lamp panel and single exhaust.'},
+ gc8:{
+  shape:'The two-door Impreza keeps its tall cabin. Follow the roof rail over the long door and rear quarter window to the base of the high wing.',
+  bow:['26.5','9.4'],
+  front:'The wipers tuck into a vented panel below the glass. The raised scoop has a dark opening and vertical dividers between the twin hood vents.',
+  rear:'The back window meets the trunk between two broad pillars. The tall blue wing sits above the stepped tail lamps.'},
+ bnr32:{
+  shape:'The Skyline has a longer, straighter roof arc than the Impreza. The roof rails now follow the rear window into the square rear quarters.',
+  bow:['17.2','7.8'],
+  front:'The wipers pivot at the base of the glass. Look for the washer jets, amber corners, recessed projectors and dark five-spoke wheels.',
+  rear:'The rear window drops down to a short trunk. The wing rests on tapered feet above four round red lamps.'},
+ neo86:{
+  shape:'The windshield now rises smoothly from the vented cowl, with a flatter line across the top. The low roof runs into the short deck and flat NEO86 spoiler.',
+  bow:['51.6','7.9'],
+  front:'The lower edge of the windshield now follows the hood. Look for the checkered fender decals, recessed handles and bright outer lips on the eight-spoke wheels.',
+  rear:'The glass rolls into the deck above the flat spoiler. The black lower bumper wraps behind both rear wheels. The NEO86 display plate changes to a Gunma plate on the road.'}
+};
+function exteriorNote(id,view){
+ const {shape,bow,front,rear}=bodywork[id];
+ if(view==='windscreen'||view==='roofSide'){
+   return 'The windshield’s center bow fell from '+bow[0]+' to '+bow[1]+' mm. That’s the greatest distance from the glass to a straight line between its top and bottom edges on the model.';
+ }
+ if(['flatFront','bonnet','detailWheel'].includes(view))return front;
+ if(['flank','inspectRear','chase0'].includes(view))return rear;
+ return shape;
+}
+const views=exterior?[['front','Overview'],['ortho','Profile'],['flatFront','Head-on'],['roofSide','Roofline'],['windscreen','Glass'],['bonnet','Hood'],['detailWheel','Wheel'],['flank','Quarter'],['inspectRear','Rear'],['chase0','Chase']]:[['passenger','Interior'],['pilot','Cockpit'],['inspectFront','Front'],['rear','Rear'],['compareSide','Profile'],['detailWheel','Wheel'],['noseDetail','Nose'],['detail','Tail'],['windscreen','Windshield'],['chase0','Chase']];
 const $=id=>document.getElementById(id),pan=$('canvas'),slider=$('slide');
+if(exterior){
+ document.querySelector('.brand i').textContent='Exterior comparison';
+ $('edition').textContent='Bodywork · v0.8.1';
+ $('other').textContent='Compare cabins →';
+ $('tour').setAttribute('aria-label','Watch this car on Haruna or Mikuni');
+ $('theater').setAttribute('aria-label','Exterior tour');
+}
 const digits=n=>('0'+(n+1)).slice(-2);
 let request=0,index=0,angle=0,progress=37,saved=37;
 const carButtons=models.map((m,i)=>{
@@ -251,11 +304,13 @@ function show(id,n){
  $('title').textContent=m.name;
  $('trim').textContent=m.edition;
  $('wb').textContent=m.wb;$('drive').textContent=m.drive;$('power').textContent=m.engine;
- $('copy').textContent=pilot?'See Haruna from the driver’s seat by day and at night. Press C three times from Chase to try it. The steering wheel, gloves, tachometer and speedometer respond as you drive.':angle===0||angle===8?m.inside:m.body;
+ $('other').href=(exterior?'index.html':'?exterior')+'#'+m.id+(exterior?'/passenger':'/front');
+ $('copy').textContent=exterior?exteriorNote(m.id,view[0]):pilot?'See Haruna from the driver’s seat by day and at night. Press C three times from Chase to try it. The steering wheel, gloves, tachometer and speedometer respond as you drive.':angle===0||angle===8?m.inside:m.body;
  const play=document.querySelector('.play');
  play.href='../../dist/?car='+m.id;
  play.firstChild.nodeValue='Drive '+m.badge+' ';
- const shots=[left,right].map(side=>'views/'+key+'-'+side.toLowerCase()+'.webp');
+ const folder=exterior?'profiles/':'views/';
+ const shots=[left,right].map(side=>folder+key+'-'+side.toLowerCase()+'.webp');
  const serial=++request;
  pan.setAttribute('aria-busy','true');
  $('status').textContent='Loading views…';
@@ -266,8 +321,8 @@ function show(id,n){
    if(request===serial)$('status').textContent='Could not load this view. Select it again to retry.';
  });
  $('left').alt=m.name+' '+view[1]+' · '+left;$('right').alt=m.name+' '+view[1]+' · '+right;
- $('before').textContent=$('labelA').textContent=left;
- $('after').textContent=$('labelB').textContent=right;
+ $('before').textContent=left;$('labelA').textContent=exterior?'v0.8.0':left;
+ $('after').textContent=right;$('labelB').textContent=exterior?'v0.8.1':right;
  slider.setAttribute('aria-label',m.name+' '+view[1]+' · '+left+' and '+right+' divider');
  carButtons.forEach((el,i)=>el.setAttribute('aria-pressed',index===i));
  viewButtons.forEach((el,i)=>el.setAttribute('aria-pressed',angle===i));
@@ -301,13 +356,13 @@ $('enlarge').onclick=expand;
 const film=$('film'),theater=$('theater');
 const updateTitle=t=>{
  const which=Math.max(0,Math.min(5,Math.floor(t/9)));
- $('chapter').textContent='Garage tour  /  '+models[which].badge+' · '+models[which].short;
+ $('chapter').textContent=(exterior?'Bodywork':'Garage tour')+'  /  '+models[which].badge+' · '+models[which].short;
 };
 $('tour').onclick=()=>{
  theater.showModal();
  const at=index*9;
  updateTitle(at);
- if(!film.hasAttribute('src'))film.src='../media/garage-tour.mp4';
+ if(!film.hasAttribute('src'))film.src=exterior?'../media/exterior-tour.mp4':'../media/garage-tour.mp4';
  film.currentTime=at;
  film.play().catch(()=>{ /* Native controls remain available. */ });
 };

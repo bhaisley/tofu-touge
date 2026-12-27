@@ -110,7 +110,62 @@ async function main(){
         garageWorld.camera.userData.driverEye==null && garageWorld.camera.near>.3);
       assert.equal(await page.evaluate(()=>garageWorld.mirrors.material.userData.rearView.rearLive.value),0,id+' live mirror disabled in chase');
     }
+    // Measure in body space, before the lens, TAA and sky reflection. A
+    // silhouette can look reasonable from the side while the centre bulges
+    // badly, or vice versa. Trace the whole opening from cowl to header.
+    async function checkWindscreen(id){
+      const pane=await page.evaluate(()=>{
+        const body=garageWorld.car.body;
+        const {position,uv}=body.getObjectByName('glass').geometry.attributes;
+        const rows=new Map();
+        for(let i=0;i<position.count;i++){
+          const v=uv.getY(i);
+          if(!rows.has(v))rows.set(v,[]);
+          rows.get(v).push(new THREE.Vector3().fromBufferAttribute(position,i));
+        }
+        const lines=[...rows.keys()].sort((a,b)=>a-b).map(v=>rows.get(v).sort((a,b)=>a.x-b.x));
+        const bottom=lines[0],top=lines.at(-1),mid=(bottom.length-1)/2;
+        if(lines.length<8 || !Number.isInteger(mid) || mid<6 || lines.some(r=>r.length!==bottom.length))
+          throw Error('Incomplete windscreen grid');
+        let asymmetry=0,maxBow=0,centreBow=0,minAngle=90,maxAngle=0;
+        const rake=[];
+        for(let i=0;i<=mid;i++){
+          const {y,z}=bottom[i],dy=top[i].y-y,dz=top[i].z-z,length=Math.hypot(dy,dz);
+          for(let j=0;j<lines.length;j++){
+            const a=lines[j][i],b=lines[j][2*mid-i];
+            asymmetry=Math.max(asymmetry,Math.hypot(a.x+b.x,a.y-b.y,a.z-b.z));
+            const bow=((a.y-y)*dz-(a.z-z)*dy)/length;
+            maxBow=Math.max(maxBow,Math.abs(bow));
+            if(i===mid)centreBow=Math.max(centreBow,bow);
+            if(j===0)continue;
+            const prev=lines[j-1][i];
+            const angle=THREE.MathUtils.radToDeg(Math.atan2(a.y-prev.y,a.z-prev.z));
+            minAngle=Math.min(angle,minAngle);maxAngle=Math.max(angle,maxAngle);
+            if(i===mid)rake.push(angle);
+          }
+        }
+        // Sample the roof off-centre to exclude the NEO86 antenna.
+        const metal=body.getObjectByName('paint').geometry.attributes.position;
+        let roof=0;
+        for(let i=0;i<metal.count;i++){
+          if(Math.abs(metal.getX(i))>.08)roof=Math.max(roof,metal.getY(i));
+        }
+        return {asymmetry,maxBow,centreBow,minAngle,maxAngle,spread:Math.max(...rake)-Math.min(...rake),
+          width:bottom.at(-1).x-bottom[0].x,height:top[mid].y-bottom[mid].y,
+          cornerDrop:top[mid].y-top[0].y,header:roof-top[mid].y};
+      });
+      const msg=id+' windscreen '+JSON.stringify(pane);
+      assert(pane.asymmetry<.0002 && pane.width>1.2 && pane.width<1.5,msg);
+      assert(pane.height>.32 && pane.height<.49 && pane.cornerDrop>.015 && pane.cornerDrop<.095,msg);
+      assert(pane.header>.035 && pane.header<.12,msg);
+      // Design tolerances for these six meshes, not factory specifications.
+      assert(pane.maxBow<.014 && pane.centreBow>.0015,msg);
+      assert(pane.minAngle>15 && pane.maxAngle<50 && pane.spread<14,msg);
+      console.log(id+' windshield · '+(pane.centreBow*1000).toFixed(1)+' mm center bow · '+
+        (pane.height*1000).toFixed(1)+' mm vertical opening');
+    }
     async function checkCabin(id){
+      await checkWindscreen(id);
       assert(await page.evaluate(()=>['glass','sideGlass','hatchGlass'].every(name=>{
         const pane=garageWorld.car.body.getObjectByName(name)?.material;
         return pane?.side===THREE.DoubleSide && !pane.forceSinglePass && !pane.depthWrite;
@@ -280,8 +335,20 @@ async function main(){
         const front=hubs[0].z,rear=hubs[2].z;
         const position=car.body.getObjectByName('paint').geometry.getAttribute('position');
         let fenderHalfWidth=0,roofHeight=0;
+        const wing={blade:0,lower:false,tips:[0,0]};
         for(let i=0;i<position.count;i++){
-          const z=position.getZ(i);
+          const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+          // Behind the liftback, the early FD has one high airfoil between
+          // two taller fins. The FC carries a low spoiler on the deck.
+          if((id==='fd3s'||id==='fc3s') && z>1.72){
+            if(Math.abs(x)<.5){
+              wing.blade=Math.max(wing.blade,y);
+              if(y>.84 && y<1.09)wing.lower=true;
+            }else{
+              const side=x<0?0:1;
+              wing.tips[side]=Math.max(wing.tips[side],y);
+            }
+          }
           if(Math.min(Math.abs(z-front),Math.abs(z-rear))<.25){
             fenderHalfWidth=Math.max(fenderHalfWidth,Math.abs(position.getX(i)));
           }
@@ -295,10 +362,16 @@ async function main(){
           wheelbase:[0,1].map(side=>Math.abs(hubs[side+2].z-hubs[side].z-s.wheelbase)),
           track:[0,1].map(axle=>Math.abs(hubs[axle*2+1].x-hubs[axle*2].x-s.track[axle])),
           length:Math.abs(bounds.max.z-bounds.min.z-s.length),
-          width:Math.abs(2*fenderHalfWidth-s.width),height:Math.abs(roofHeight-s.height),
+          width:Math.abs(2*fenderHalfWidth-s.width),height:Math.abs(roofHeight-s.height),wing,
           interior:!car.driver.visible&&!!car.body.getObjectByName('hatchGlass').material.map
         };
       },id);
+      const {blade,lower,tips}=parked.wing;
+      if(id==='fd3s'){
+        assert(blade>1.11 && blade<1.2 && !lower,'FD3S single high blade');
+        assert(tips.every(y=>y>blade+.015 && y<1.23),'FD3S upright endplates');
+      }
+      if(id==='fc3s')assert(blade>.88 && blade<.98 && tips.every(y=>y<.98),'FC3S low hatch spoiler');
       assert(parked.interior,id+' has its garage interior and heated backlight');
       assert([...parked.track,...parked.wheelbase].every(error=>error<.001),id+' hub positions');
       assert(parked.length<.012&&parked.width<.009&&parked.height<.002,id+' installed body envelope '+JSON.stringify(parked));

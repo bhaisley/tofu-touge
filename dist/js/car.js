@@ -172,8 +172,9 @@
     windowFrame(finish,...args) {
       const data=this.buffer(finish),start=data.p.length/3,first=data.idx.length;
       this.patch(finish,...args);
-      if(finish==='cloth'||/glass/i.test(finish))return;
-      const liner=this.buffer('cloth'),offset=liner.p.length/3-start;
+      const lining=this.materials.cloth?'cloth':'interior';
+      if(finish===lining||this.materials[finish].side===T.DoubleSide)return;
+      const liner=this.buffer(lining),offset=liner.p.length/3-start;
       const tone=this.color(finish==='paint'?0x404043:0x202026);
       for(let i=start*3;i<data.p.length;i+=3){
         liner.p.push(data.p[i],data.p[i+1],data.p[i+2]);
@@ -252,7 +253,7 @@
   }
   const atlasSize=[1536,512];
   const decals={door:[12,12,1492,126],plate:[10,170,396,198],grBadge:[455,170,238,75],
-    neoBadge:[735,168,586,91],toyota:[481,283,169,103],showPlate:[700,297,396,198],
+    neoBadge:[735,168,586,91],wingBadge:[1335,153,188,140],toyota:[481,283,169,103],showPlate:[700,297,396,198],
     toyotaWord:[1115,302,400,85],quarterBadge:[1118,398,130,108],rockerBadge:[1260,422,260,65]};
   function atlasUV(name) {
     const [x,y,w,h]=decals[name];
@@ -312,6 +313,27 @@
       c.lineTo(10,2);c.lineTo(22,9);c.lineTo(36,12);c.lineTo(36,17);c.lineTo(-36,17);c.fill();
       c.font='bold 13px Arial';c.fillText('86',0,31);c.restore();
       c.fillStyle='#eeede6';c.font='italic bold 65px Arial';fit('CR-S',1390,458,237);
+
+      // Small racing-team transfer between the corner prism and the arch.
+      // Curve the checks with the pennant so they print as a single shape.
+      c.save();c.translate(1335,153);
+      c.lineJoin='round';c.strokeStyle='#19171a';c.lineWidth=4;c.lineCap='round';
+      c.beginPath();c.moveTo(106,103);c.lineTo(125,6);c.stroke();
+      const flag=(u,v)=>[125+54*u-8*v,8+39*v+6*u-4*Math.sin(TAU*u)];
+      for(let i=0;i<5;i++)for(let j=0;j<4;j++){
+        c.beginPath();
+        for(const [x,y] of [[i,j],[i+1,j],[i+1,j+1],[i,j+1]])c.lineTo(...flag(x/5,y/4));
+        c.closePath();c.fillStyle=(i+j)%2?'#eceae0':'#101114';c.fill();
+      }
+      c.lineWidth=2.8;c.beginPath();
+      for(let i=0;i<=12;i++)c.lineTo(...flag(i/12,0));
+      for(let i=12;i>=0;i--)c.lineTo(...flag(i/12,1));
+      c.closePath();c.stroke();
+      c.font='italic 900 45px "Times New Roman"';c.fillStyle='#201f24';fit('AE86',91,86,114);
+      c.save();c.rotate(-.142);c.font='bold italic 46px "Times New Roman"';
+      c.lineWidth=4;c.strokeText('Team',57,68);c.fillStyle='#ce3032';c.fillText('Team',57,68);c.restore();
+      c.fillStyle='#212125';c.transform(1,0,-.22,1,25,0);c.fillRect(9,108,165,24);
+      c.fillStyle='#f5f4ec';c.font='bold 17px '+japanese;fit('レーシングサービス',91,120,153);c.restore();
     });
   }
   function markings() {
@@ -321,16 +343,63 @@
     map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
     const assign=image=>{map.image=image;map.needsUpdate=true;};
     const name='neo86-markings.webp';
-    new T.ImageLoader().load(window.TougeArtURLs?.[name]||'assets/art/'+name,assign,undefined,()=>assign(drawMarkings().image));
+    new T.ImageLoader().load(window.TougeArtURLs?.[name]||'assets/art/'+name+'?v=0.8.1',assign,undefined,()=>assign(drawMarkings().image));
     return map;
   }
   model.drawMarkings=drawMarkings;
+  // Stamped arms and articulated shoes sit on the local glass surface.
+  // The same attachment coordinates follow the rake of each windscreen.
+  function parkedWipers(b,surface,arms,metal='satin',beam=false){
+    const rubber=0x141719,arm=0x272b2c;
+    for(const [pivot,left,right,low,high] of arms){
+      const at=(q,t,lift)=>{
+        const p=surface(q,t);
+        const along=sub(surface(q,t+.001),surface(q,t-.001));
+        const across=sub(surface(q+.001,t),surface(q-.001,t));
+        const normal=unit(cross(along,across));
+        // The rear lite rises towards the nose, reversing the winding.
+        return add(p,mul(normal,normal[1]<0?-lift:lift));
+      };
+      const blade=(t,lift)=>at(lerp(left,right,t),lerp(low,high,t)-.006*Math.sin(Math.PI*t),lift);
+      const sample=(fn,n)=>Array.from({length:n+1},(_,i)=>fn(i/n));
+      const heel=(t,h)=>at(lerp(pivot,(left+right)*.5,t),lerp(.021,(low+high)*.5-.006,t),h);
+      const shoe=(a,c,raise)=>{
+        const mid=(a+c)/2;
+        tube(b,metal,[blade(a,.007),blade(lerp(a,mid,.45),raise-.001),blade(mid,raise),
+          blade(lerp(c,mid,.45),raise-.001),blade(c,.007)],.0029,arm,5);
+      };
+      // The rubber runs all the way to the endpoints. Its shadow should
+      // touch the blade even looking up along the bonnet at a grazing angle.
+      tube(b,'trim',sample(t=>blade(t,.0036),14),.0042,rubber,6);
+      if(beam){
+        tube(b,metal,sample(t=>blade(t,.007+.003*Math.sin(Math.PI*t)),14),.0046,arm,6);
+      }else{
+        shoe(.035,.415,.012);shoe(.585,.965,.012);
+        tube(b,metal,[blade(.225,.012),blade(.325,.017),blade(.675,.017),blade(.775,.012)],.0036,arm,6);
+      }
+      const h=beam?.014:.019;
+      rod(b,'trim',heel(0,-.003),heel(0,.013),.014,rubber,9,.010);
+      rod(b,metal,heel(0,.012),heel(.25,.022),.0092,arm,7,.0067);
+      rod(b,metal,heel(.25,.022),heel(1,h),.0049,0x323638,6,.0036);
+      rod(b,'trim',blade(.455,h-.003),blade(.544,h-.003),.0076,arm,7);
+      for(const t of [0,1])rod(b,'trim',blade(t,.003),blade(t,.008),.0054,rubber,7);
+    }
+  }
+
   function windshieldPrint() {
     return texture(1024,512,(c,w,h)=>{
       const shade=c.createLinearGradient(0,0,0,h*.14);
-      shade.addColorStop(0,'rgba(24,33,35,.25)');shade.addColorStop(1,'rgba(24,33,35,0)');
+      shade.addColorStop(0,'rgba(17,28,31,.52)');shade.addColorStop(1,'rgba(24,33,35,0)');
       c.fillStyle=shade;c.fillRect(0,0,w,h*.14);
       c.fillStyle='#1b2020';
+      // Ceramic edge gradient on the inside face, following the glass UVs.
+      for(const edge of [-1,1]){
+        for(let row=0;row<4;row++)for(let t=0;t<=h;t+=3.2){
+          c.beginPath();c.arc((edge<0?0:w)-edge*(1.4+row*1.8),t+row%2*1.6,1.18-.28*row,0,TAU);c.fill();
+        }
+      }
+      c.save();c.translate(24,h-30);c.fillStyle='rgba(19,24,24,.72)';c.font='bold 6px Arial';
+      c.fillText('LAMINATED',0,0);c.font='5px Arial';c.fillText('AS1    •    JIS',0,7);c.restore();
       c.beginPath();c.ellipse(w/2,15,19,13,0,0,TAU);c.fill();
       c.fillStyle='rgba(35,39,37,.90)';c.beginPath();
       for(let y=2;y<49;y+=3)for(let x=-34+(y%2)*1.5;x<34;x+=3){
@@ -527,7 +596,7 @@
     }
   }
 
-  window.TougeCarGeometry={GeometryBatch,box,rod,tube,texture,laminatedGlass,mirrorGlass,staged:model.staged};
+  window.TougeCarGeometry={GeometryBatch,box,rod,tube,texture,laminatedGlass,mirrorGlass,parkedWipers,windshieldPrint,staged:model.staged};
   model.create=model.staged(function* createGR86() {
     const group=new T.Group();group.name='Toyota GR86 · NEO86';
     const suspension=new T.Group();suspension.name='Sprung chassis';suspension.rotation.order='ZXY';
