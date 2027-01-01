@@ -18,7 +18,7 @@ The numbers below measure the rendered glass in millimeters. Center bow is the l
 | [Sprinter Trueno AE86](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#ae86/windscreen) | 21.2 | 5.4 | 402.2 |
 | [RX-7 FD3S](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#fd3s/windscreen) | 22.5 | 8.9 | 421.8 |
 | [Savanna RX-7 FC3S](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#fc3s/windscreen) | 27.7 | 7.0 | 375.9 |
-| [Impreza WRX STi GC8](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#gc8/windscreen) | 26.5 | 9.4 | 441.0 |
+| [Impreza WRX STi GC8](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#gc8/windscreen) | 26.5 | 9.4 | 440.2 |
 | [Skyline GT-R BNR32](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#bnr32/windscreen) | 17.2 | 7.8 | 406.5 |
 
 ## Reference guide
