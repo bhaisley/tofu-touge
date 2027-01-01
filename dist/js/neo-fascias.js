@@ -325,17 +325,20 @@
       for(let i=0;i<=12;i++)hinge.push(lid(i/12,1));
       api.tube(b,'rubber',hinge,.0034,0x242729,7);
 
-      // The slim black brow rolls around the leading edge onto the lid.
-      const brow=(u,v)=>{
+      // The steel lid has a hemmed nose. It turns down over the lamp surround
+      // through a tight radius, with a soft seal tucked in underneath.
+      const hem=[[-.016,-.0205],[-.0245,-.0190],[-.0268,-.0125],[-.0245,-.0055],[-.0175,-.0010],[-.008,.0002],[0,0]];
+      const brow=(u,k)=>{
         const t=2*u-1,p=lid(u,0);
-        p[0]+=.003*t;p[2]+=mix(-.035,.022,v);
-        p[1]+=.002+.003*Math.sin(Math.PI*v)-.007*(1-smooth(0,.2,v));return p;
+        p[0]+=.0008*t;p[1]+=hem[k][1];p[2]+=hem[k][0];return p;
       };
-      b.patch('blackGlass',18,7,brow,[0,1,-.25],0x1d2023);
-      b.patch('blackGlass',18,2,(u,v)=>blend(bezel((2*u-1)*headHalf,.092,.001),brow(u,0),v),front,gasket);
-      for(const s of [0,1])b.patch('trim',7,1,(u,v)=>{
-        const p=brow(s,u);p[1]-=.007*(1-v);return p;
-      },[2*s-1,0,0],gasket);
+      b.patch('paint',18,6,(u,v)=>brow(u,Math.round(6*v)),(u,v)=>[0,mix(-.3,1,v),mix(-1,-.2,v)],pearl);
+      b.patch('rubber',18,2,(u,v)=>{
+        const p=blend(bezel((2*u-1)*headHalf,.090,-.002),brow(u,0),v);return p;
+      },[0,-.5,-1],gasket);
+      for(const s of [0,1]){
+        b.face('paint',hem.map((_,k)=>brow(s,k)),[2*s-1,0,0],pearl);
+      }
 
       // One amber prism wraps from the base of each pod onto its wing.
       const marker=(t,v,d=0)=>{
@@ -415,6 +418,14 @@
     band(b,'trim',nose,-1,1,.364,.391,0x25282a);
     band(b,'satin',nose,-1,1,.327,.364,0x292b2c);
 
+    // The beam and the apron below it are separate mouldings, and the beam
+    // overlaps each steel wing behind the corner lens.
+    b.patch('rubber',64,2,(u,v)=>nose(2*u-1,.3655+.0042*(v-.5),.0008),front,0x0b0c0e);
+    for(const s of [-1,1]){
+      const seam=Array.from({length:13},(_,i)=>frontDeck.outer(s,mix(z+.088,-1.700,i/12),.4975,.0004));
+      api.tube(b,'rubber',seam,.0023,0x0c0d0f,6);
+    }
+
     // Lower bumper has three openings with returned edges that reveal their depth.
     // Coordinates here are horizontal fractions of the bumper width in front view.
     const low=.152, high=.327;
@@ -458,6 +469,31 @@
     b.patch('metal',22,4,(u,v)=>radiator(mix(.094,.906,u),.064+.062*v,.010+.004*Math.sin(Math.PI*v)),front,0x858a81);
     for(const u of [.120,.877]) b.patch('satin',2,4,(s,t)=>radiator(u+(s-.5)*.013,t*.26,.016),
       front,0x323534);
+    // Expanded-metal mesh covers the core just inside the opening.
+    const weave=46,rise=.115;
+    for(const lean of [-1,1])for(let i=-3;i<=weave+3;i++){
+      const at=v=>mix(-.505,.505,i/weave)+lean*rise*(v-.5);
+      const edge=v=>centreEdge(v)+.004,ins=v=>Math.abs(at(v))<edge(v);
+      let v0=0,v1=1;
+      while(v0<.98&&!ins(v0))v0+=.02;
+      while(v1>v0&&!ins(v1))v1-=.02;
+      if(v1-v0<.05)continue;
+      b.patch('satin',1,3,(u,v)=>{
+        const t=mix(v0,v1,v);
+        return nose(at(t)+(u-.5)*.0042,mix(low,high,t),-.026+lean*.0011);
+      },front,lean>0?0x33383b:0x2a2e31);
+    }
+    // A slim brake duct turns the corner outboard of each fog lamp.
+    for(const s of [-1,1]){
+      const duct=(u,v,d=0)=>nose(s*(mix(.884,.962,u)+.010*(v-.5)),mix(.196,.296,v),d);
+      b.patch('rubber',5,3,(u,v)=>duct(u,v,.0014),front,0x060708);
+      const rim=roundedRect(1,1,.16,4).map(([x,y])=>[x+.5,y+.5]);
+      const loop=(k,d)=>rim.map(([x,y])=>duct(.5+(x-.5)*k,.5+(y-.5)*k,d));
+      ring(b,'satin',loop(1.20,.0004),loop(1.10,.0058),[s*.5,0,-1],0x2b2f32);
+      ring(b,'satin',loop(1.10,.0058),loop(.93,.0016),[s*.5,0,-1],0x1b1e20);
+      for(const h of [.25,.50,.75])b.patch('satin',5,2,(u,v)=>duct(mix(.05,.95,u),h+.085*(v-.5),.0018+.0040*v),
+        [s*.5,.4,-1],0x33373a);
+    }
     for(const y of [high,low]){
       b.patch('satin',50,2,(u,v)=>nose(2*u-1,y,mix(-.100,0,v)),
         y===high?down:up,y===high?0x242526:0x393b3b);
@@ -796,7 +832,7 @@
         const t=k/6,p=steel(mix(from[1],endY,t));
         p[2]+=mix(fromDepth,toDepth,smooth(0,1,t));path.push(p);
       }
-      tube(b,'rubber',path,.0018,0x424846,6);
+      tube(b,'rubber',path,.0025,0x1f2324,6);
     }
     const stop=(x,y,proud=0)=>{
       const u=x/aftWidth,p=rearSkin(u,heightAt(u,center+y));p[2]+=proud;return p;
@@ -832,7 +868,7 @@
     const well=boot*(-.015*(1-smooth(.31,.432,x))+.014*bell((x-cheek)/.048));
     const t=clamp(lampTurn*(x-.522)/(lampCornerX-.522),0,lampTurn),low=lampHeight(t,lensFloor(t));
     const bezel=(.014*bell((y-low+.044)/.043)-.014*bell((y-low+.001)/.023))*
-      smooth(.477,.560,x)*(1-smooth(.795,.855,x));
+      smooth(.477,.560,x)*(1-smooth(.772,.836,x));
     const top=lampHeight(t,lensBrow(t)),inner=.500+.042*(1-clamp((y-.625)/.218,0,1));
     const socket=smooth(inner-.011,inner+.012,x)*(1-smooth(.838,.871,x))*
       smooth(low-.002,low+.016,y)*(1-smooth(top-.018,top+.0008,y));
@@ -852,7 +888,7 @@
   const exhaustX=.522,exhaustY=.219;
   function diffuserBottom(x){
     const a=Math.abs(x),distance=Math.abs(a-exhaustX);
-    const floor=.192-.018*smooth(.571,.701,a)+.044*smooth(.701,.818,a);
+    const floor=.192-.010*smooth(.571,.701,a)+.014*smooth(.701,.818,a);
     const arch=Math.sqrt(Math.max(0,1-(distance/.091)**2));
     return mix(floor,exhaustY+.082*arch,1-smooth(.076,.095,distance));
   }
@@ -968,23 +1004,31 @@
     b.patch('interior',8,2,(u,v)=>[.799*(2*u-1),mix(.196,.807,v),1.961],rear,0x1c2022);
     const centerWidth=.536,sideWidth=y=>profile.sideAt(1,profile.rearZ,y)[0];
     for(const side of [-1,0,1]){
-      const raw=(u,y)=>{
-        const edge=centerWidth/sideWidth(y);
+      // The corner turns most of its angle in the last few centimetres. Gather
+      // the columns there so the highlight runs into the side panel unbroken.
+      const raw=(q,y)=>{
+        const edge=centerWidth/sideWidth(y),u=side?1-(1-q)**1.75:q;
         return back(side?side*mix(edge,1,u):(2*u-1)*edge,y);
       };
       const x=u=>raw(u,.582)[0];
       const cap=u=>{
-        const a=side?mix(centerWidth/sideWidth(.815),1,u):(2*u-1)*centerWidth/sideWidth(.815);
+        const a=side?mix(centerWidth/sideWidth(.815),1,1-(1-u)**1.75):(2*u-1)*centerWidth/sideWidth(.815);
         return profile.deckAt(profile.rearZ,a)[1]-.012;
       };
-      const width=side?40:112;
+      const width=side?48:112;
       const rim=u=>diffuserTop(x(u));
       const low=u=>diffuserBottom(x(u));
       const groove=u=>.0023+.0031*smooth(.39,.55,Math.abs(x(u)));
       const sill=u=>Math.min(trunkSill(x(u)),cap(u)-groove(u));
       const painted=(u,y)=>pressedRear(raw(u,y));
-      const sheet=(finish,lo,hi,rows,color)=>b.patch(finish,width,rows,(u,v)=>
-        painted(u,mix(lo(u),hi(u),v)),rear,color);
+      const sheet=(finish,lo,hi,rows,color)=>{
+        b.patch(finish,width,rows,(u,v)=>painted(u,mix(lo(u),hi(u),v)),rear,color);
+        // A narrow return behind the corner overlaps the two panel edges.
+        if(side)b.patch(finish,2,Math.max(8,rows),(u,v)=>{
+          const y=mix(lo(1),hi(1),v),p=u===1?rearDeck.outer(side,profile.rearZ-.014,y):painted(u?1:.91,y);
+          p[0]-=side*.0010;p[2]-=.0010;return p;
+        },[side,0,.6],color);
+      };
       // The gloss-black valance, pearl keyline and black belt turn each
       // corner at exactly the same heights as the side of the car.
       sheet('paint',rim,()=>pandaTrim.valanceTop,10,pandaTrim.black);
@@ -1014,6 +1058,19 @@
         p[2]=mix(p[2],1.668,v);p[1]=mix(p[1],.146,v);return p;
       },down,0x212527);
       yield;
+    }
+    // Straight moulded strakes guide the air out between the two outlets.
+    for(const s of [-1,1])for(const x0 of [.105,.300]){
+      // The blade has a straight trailing edge whatever the valance does behind it.
+      const root=v=>diffuserSkin(faceAtX(back,s*x0,mix(diffuserBottom(x0)+.002,.338,v)));
+      const foot=root(0)[2]+.026,head=root(1)[2]+.002;
+      const fin=(side,t,v)=>{
+        const p=root(v),proud=Math.max(.002,mix(foot,head,v)-p[2]);
+        return [p[0]+side*mix(.0052,.0030,t),p[1]-.010*t*(1-v),p[2]+proud*t-.002];
+      };
+      for(const side of [-1,1])b.patch('satin',4,10,(t,v)=>fin(side,t,v),[side,0,0],0x2e3336);
+      b.patch('satin',1,10,(u,v)=>fin(2*u-1,1,v),[0,.3,1],0x3a4043);
+      b.patch('satin',1,4,(u,t)=>fin(2*u-1,t,0),down,0x1c2022);
     }
     rearLamps(api,back);yield;
     deckDetails(api,back);yield;

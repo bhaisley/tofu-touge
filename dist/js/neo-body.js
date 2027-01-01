@@ -51,11 +51,13 @@
     [.65,.874],[.77,.881],[.836,.892],[.893,.913],[.936,.947],[.959,.975],[sideGlassEnd,1.001]]);
   const headGlass=curve([[sideGlassStart,.833],[-.54,.884],[-.34,1.018],[-.10,1.134],[.13,1.187],
     [.36,1.195],[.55,1.177],[.71,1.138],[.855,1.076],[.932,1.035],[.960,1.016],[sideGlassEnd,1.001]]);
-  const archSpec=z=>({z,r:z<0?.357:.352,h:z<0?.352:.351,top:z<0?.082:.093});
+  const archSpec=z=>({z,r:z<0?.357:.352,h:z<0?.352:.351,top:z<0?.098:.109,spread:.112});
+  // A bolt-on overfender ends in a flat 20 mm mounting flange with a square edge.
+  const flareRows=[0,.05,.12,.22,.34,.46,.58,.69,.77,.80,.825,.90,.968,.986,1];
   const arches=[archSpec(frontAxle),archSpec(rearAxle)];
   const floorY=.146;
   const pullCup=(z,y)=>.020*(1-smooth(0,1.27,((y-.693)/.044)**2+((z-.400)/.064)**2));
-  const apronFloor=z=>floorY+.072*smooth(1.695,2.025,z)-.020*(1-smooth(-1.72,-1.675,z));
+  const apronFloor=z=>floorY+.050*smooth(1.695,2.025,z)-.020*(1-smooth(-1.72,-1.675,z));
   const tailTuck=y=>.072*(1-smooth(.160,.354,y));
   const glassHeader=a=>.810+.049*a*a;
   // The mounted pane sweeps aft at the center. Its broad lower span meets
@@ -101,6 +103,8 @@
       (1-smooth(profile.rearZ-.205,profile.rearZ,z));
     const rollWidth=z=>shoulderRound(z)*(.047+.012*bell((z-rearAxle)/.49));
     const rollHeight=z=>shoulderRound(z)*(.048+.012*bell((z-frontAxle)/.42));
+    // A folded edge with a 16 mm crown and independent falloffs below and above.
+    const crease=(d,lower,upper)=>Math.exp(-(Math.sqrt(d*d+.000256)-.016)/(d<0?lower:upper));
     const outerU=z=>1-rollWidth(z)/profile.halfWidth(z);
     function outer(s,z,y,offset=0) {
       const p=profile.sideAt(s,z,y,offset), shoulder=profile.shoulderY(z);
@@ -113,6 +117,15 @@
       const pinch=-.0065*door*bell((y-(.565+.040*z))/.11);
       const recess=door*pullCup(z,y);
       p[0]+=s*taper*(shoulderBlade+pinch-recess);
+      // Two pressed lines give the GR86 flank its tension. The haunch edge
+      // leaves the door behind the pull and climbs over the rear wheel to the
+      // lamp. The sill kick starts at the wing outlet and rises towards the
+      // rear arch, with the metal below it folded inwards.
+      const haunchLine=.694+.072*smooth(.10,1.50,z),kickLine=.292+.118*smooth(-.78,.86,z);
+      const haunchEdge=.0085*smooth(.06,.95,z)*(1-smooth(1.70,1.93,z))*(1-smooth(shoulder-.070,shoulder-.012,y));
+      const kick=extent(z,-.90,.92,.22);
+      p[0]+=s*(haunchEdge*crease(y-haunchLine,.044,.052)
+        +kick*(.0075*crease(y-kickLine,.040,.075)-.011*(1-smooth(kickLine-.085,kickLine,y))));
       // The combination lamp wraps into a shallow seat behind the rear wheel.
       p[0]-=s*.010*smooth(1.845,1.910,z)*smooth(.626,.681,y)*(1-smooth(.820,.855,y));
       const ry=rollHeight(z);
@@ -145,7 +158,7 @@
       // Soft gutters and twin shallow pressings on either side of the
       // flatter central strip. Keep the glass itself free of roof ribs.
       const crown=roofCrown(z)*(1-.76*a*a-.24*a**6);
-      return roofSide(z)+crown+rail*(.0072*bell((a-.58)/.20)-.0022*bell(a/.30)
+      return roofSide(z)+crown+rail*(.0094*bell((a-.56)/.21)-.0062*bell(a/.27)
         -.0025*bell((a-.906)/.020));
     };
     const rearZ=(z,a)=>z+glassBow(z)*(1-a*a);
@@ -278,7 +291,7 @@
             return Math.min(profile.shoulderY(z),key);
           };
           // The narrow colour bands share their exact boundary rows.
-          const rows=upper==='deck'?10:upper==='lip'?(grip?24:14):upper===pandaTrim.valanceTop?4:2;
+          const rows=upper==='deck'?10:upper==='lip'?(grip?26:20):upper===pandaTrim.valanceTop?12:3;
           b.patch(finish,nu,rows,(u,v)=>{
             const z=mix(a,c,u),cut=cutHeight(z);
             const lo=Math.max(cut,boundary(lower,z)),hi=Math.max(lo,boundary(upper,z));
@@ -293,6 +306,13 @@
         },up,white);
       }
     }
+    // A folded weld flange lies just under the shoulder where the side pressing
+    // meets the quarter top. It closes the seam between their two samplings.
+    for(const s of [-1,1])b.patch('paint',150,2,(u,v)=>{
+      const z=mix(frontCab,backCab,u),top=profile.shoulderY(z);
+      if(v===1)return outer(s,z,top-.016,-.0012);
+      const p=deck(z,s*(outerU(z)-(v?0:.016)));p[1]-=.0010;return p;
+    },[s*.4,1,0],white);
     // Match the bonnet edge to the grille, each lamp bucket and both
     // rounded wings. Relax the column spacing behind the hinges.
     const headX=.636,headHalf=.121,inner=headX-headHalf,outerLamp=headX+headHalf;
@@ -305,7 +325,7 @@
       return deck(z,Math.sign(a)*mix(x/tip,Math.abs(a),smooth(profile.frontZ,-1.465,z))*outerU(z));
     },up,white);
     // The fascia continues this same deck from the backlight through the ducktail.
-    api.rearDeck={start:backCab,deck,footU,outerU,lid:body.rearLid,tailTuck};
+    api.rearDeck={start:backCab,deck,outer,footU,outerU,lid:body.rearLid,tailTuck};
     // The bonnet shutline ends against the inboard corner of each lid.
     const hingeZ=-1.775;
     api.frontDeck={deck,outer,tip,hingeZ,headX,headHalf,cheek,grille:2*halfGrille,
@@ -317,11 +337,11 @@
     for(const s of [-1,1]){
       const points=[];
       for(let i=0;i<=28;i++)points.push(seam(s,mix(hingeZ,frontCab+.002,i/28)));
-      tube(b,'rubber',points,.0027,0x323735,6);
+      tube(b,'rubber',points,.0030,0x1c2022,6);
     }
     const aftEdge=[];
     for(let i=0;i<=32;i++){const p=deck(frontCab-.003,mix(-.758,.758,i/32));p[1]+=.001;aftEdge.push(p);}
-    tube(b,'rubber',aftEdge,.0026,0x2b322e,6);
+    tube(b,'rubber',aftEdge,.0029,0x1c2022,6);
     // Pull the floor back to the inside of each front wheelhouse.
     b.patch('interior',2,20,(u,v)=>{
       const z=mix(profile.frontZ+.04,profile.rearZ-.10,v);
@@ -334,13 +354,13 @@
     const {b,profile}=api,{outer}=body;
     const arcPoint=(u,radial)=>{
       const angle=u*pi,cs=Math.cos(angle),sn=Math.sin(angle);
-      const a=arch.r+radial*.100,z=arch.z+a*cs;
-      const crown=radius+sn*(arch.h+radial*arch.top),limit=profile.shoulderY(z)-.008;
+      const a=arch.r+radial*arch.spread,z=arch.z+a*cs;
+      const crown=radius+sn*(arch.h+radial*arch.top),limit=profile.shoulderY(z)-.004;
       const y=Math.min(limit,crown)-Math.max(0,.019-Math.abs(crown-limit))**2/.076;
       const base=outer(s,z,y);
       // Rolled lip, near-vertical outer crown, then a shallow return against the wing.
-      const bulge=(arch.z<0?.084:.092)*(1-.98*smooth(0,1,radial));
-      const edge=.002+.008*bell((radial-.13)/.23);
+      const bulge=(arch.z<0?.0767:.0874)*(1-smooth(0,.81,radial));
+      const edge=.0006+.0054*(1-smooth(.968,1,radial))+.006*bell((radial-.10)/.20);
       return [base[0]+s*(bulge+edge),y,z];
     };
     const outward=u=>[s,.35*Math.sin(u*pi),.28*Math.cos(u*pi)];
@@ -350,13 +370,14 @@
     const crest=v=>atHeight(pandaTrim.beltTop,v);
     const edgeHeights=[radius,pandaTrim.valanceTop,pandaTrim.beltBottom,pandaTrim.beltTop];
     const span=44,steps=4,legSteps=(edgeHeights.length-1)*steps,total=span+2*legSteps;
-    b.patch('flareGloss',span,9,(u,v)=>arcPoint(mix(crest(v),1-crest(v),u),v),
+    const ply=flareRows.length-1,radialAt=v=>flareRows[Math.round(v*ply)];
+    b.patch('flareGloss',span,ply,(u,t)=>{const v=radialAt(t);return arcPoint(mix(crest(v),1-crest(v),u),v);},
       u=>outward(mix(.15,.85,u)),flare);
     for(const end of [0,1]){
       for(let i=0;i<edgeHeights.length-1;i++){
         const stripe=i===1;
-        b.patch(stripe?'paint':'flareGloss',steps,9,(u,v)=>{
-          const t=atHeight(mix(edgeHeights[i],edgeHeights[i+1],u),v);
+        b.patch(stripe?'paint':'flareGloss',steps,ply,(u,k)=>{
+          const v=radialAt(k),t=atHeight(mix(edgeHeights[i],edgeHeights[i+1],u),v);
           return arcPoint(end?1-t:t,v);
         },outward(end),stripe?white:flare);
       }
@@ -375,6 +396,18 @@
       return p;
     }
     b.patch('flareGloss',total,1,lip,u=>[s*.3,-Math.sin(pi*u),-Math.cos(pi*u)],0x202225);
+    // Stainless button heads on washers clamp the flange at an even pitch.
+    for(let i=0;i<9;i++){
+      const u=mix(.105,.895,i/8),p=arcPoint(u,.895);
+      if(p[1]>pandaTrim.beltBottom-.012&&p[1]<pandaTrim.beltTop+.010)continue;
+      const e=.004,du=arcPoint(u+e,.895).map((x,k)=>x-p[k]),dr=arcPoint(u,.93).map((x,k)=>x-arcPoint(u,.86)[k]);
+      let n=[du[1]*dr[2]-du[2]*dr[1],du[2]*dr[0]-du[0]*dr[2],du[0]*dr[1]-du[1]*dr[0]];
+      const len=Math.hypot(...n)*(n[0]*s<0?-1:1);n=n.map(x=>x/len);
+      const at=d=>p.map((x,k)=>x+n[k]*d);
+      api.rod(b,'satin',at(-.001),at(.0014),.0098,0x15171a,12);
+      api.rod(b,'metal',at(.0012),at(.0050),.0068,0xb4b8ba,12,.0052);
+      api.rod(b,'rubber',at(.0049),at(.0053),.0027,0x0e0f10,6);
+    }
     const joint=[];
     for(let i=0;i<=13;i++){
       const t=i/13,u=arch.z<0?.775+.021*t:.246-.020*t;
@@ -404,11 +437,11 @@
         const base=outer(s,z,y),rise=s*(top[0]-outer(s,top[2],radius)[0]);
         // Front and tail ends feather into the bumper. The two inside ends
         // turn inward onto the skirt flange as the tyre opening reaches the sill.
-        const toe=(bumperEnd?.042:.080)*(1-smooth(0,1,radial))+.002;
+        const toe=(bumperEnd?.042:.080)*(1-smooth(0,.81,radial))+.0006+.0054*(1-smooth(.968,1,radial));
         base[0]+=s*mix(toe,rise,ease);
         return base;
       };
-      b.patch('flareGloss',12,10,leg,[s,0,0],flare);
+      b.patch('flareGloss',ply,10,(u,v)=>leg(radialAt(u),v),[s,0,0],flare);
       b.patch('flareGloss',7,1,(u,v)=>{
         const p=leg(0,u);p[0]-=s*.011*u*v;p[2]-=dir*.0035*u*v;return p;
       },[s*.3,0,-dir],flare);
@@ -417,8 +450,8 @@
         p[0]=mix(p[0]-s*.011*v,s*inner,u);
         p[2]+=dir*v*(relief*Math.sin(pi*u)-.0035);return p;
       },[0,0,-dir],0x222428);
-      b.patch('flareGloss',9,3,(u,v)=>{
-        const p=leg(u,0);p[0]-=s*.027*v;p[1]-=.003*Math.sin(pi*v);return p;
+      b.patch('flareGloss',ply,3,(u,v)=>{
+        const p=leg(radialAt(u),0);p[0]-=s*.027*v;p[1]-=.003*Math.sin(pi*v);return p;
       },down,0x24292e);
     }
   }
@@ -431,6 +464,20 @@
     }
     for(const s of [-1,1]){
       for(const arch of arches)wheelArch(api,body,s,arch);
+      // The GR86 wing breathes through a black outlet behind the front tyre. It
+      // sits wholly in the black lower panel, so the white keyline runs on unbroken.
+      const front=arches[0],ventY=[.236,pandaTrim.valanceTop-.010];
+      const ventEdge=y=>front.z+(front.r+front.spread)*Math.sqrt(Math.max(0,1-(Math.max(0,y-radius)/(front.h+front.top))**2));
+      const vent=(u,v,d=0)=>outer(s,ventEdge(mix(...ventY,v))+.016+.020*(1-v)+mix(.076,.058,v)*u,mix(...ventY,v),d);
+      b.patch('rubber',6,10,(u,v)=>vent(u,v,.0016),[s,0,0],0x060708);
+      // A moulded surround with a proud rear jamb, and three turning vanes.
+      const rib=(k,hi)=>k===1?hi:.0006;
+      for(const [u0,u1,hi] of [[-.10,.06,.0045],[.88,1.06,.0095]])
+        b.patch('satin',2,10,(u,v)=>vent(mix(u0,u1,u),v,rib(Math.round(2*u),hi)),[s,0,0],0x2b2f33);
+      for(const [v0,v1] of [[-.06,.05],[.95,1.06]])
+        b.patch('satin',6,2,(u,v)=>vent(mix(-.10,1.06,u),mix(v0,v1,v),rib(Math.round(2*v),mix(.0045,.0090,u))),[s,0,0],0x2b2f33);
+      for(const k of [.24,.48,.72])b.patch('satin',5,2,(u,v)=>vent(mix(.04,.92,u),k+.05*v,rib(Math.round(2*v),.0035+.0045*u)),
+        [s,.2,0],0x2b2f33);
       // The little chequered transfer follows the curve of the
       // white fender, tucked just aft of the amber side repeater.
       const pennant=atlasUV('wingBadge');
@@ -476,7 +523,7 @@
         const n=shoulder?18:Math.max(2,Math.ceil(Math.hypot(zb-za,yb-ya)/.024));
         for(let j=1;j<=n;j++){
           const t=shoulder?(i===1?(j/n)**2:1-(1-j/n)**2):j/n;
-          const p=outer(s,mix(za,zb,t),mix(ya,yb,t),.0022);
+          const p=outer(s,mix(za,zb,t),mix(ya,yb,t),.0010);
           if(shoulder)p[1]+=.0012*(i===1?1-t:t);
           path.push(p);
         }
@@ -488,7 +535,7 @@
         const lane=.5*(sillGlass(z)-base)/(cabinSide(s,z,.5)[1]-base);
         const p=cabinSide(s,z,lane*v,-.0013);p[1]+=.0007;path.push(p);
       }
-      tube(b,'rubber',path,.0020,0x3b3e3c,6);
+      tube(b,'rubber',path,.0026,0x1b1e1f,6);
       // The bridge spans a shallow cup stamped into the door. Leave the
       // middle free of the skin and split off the fixed rear lock cover.
       const handleZ=.405,hy=.697;
@@ -521,9 +568,9 @@
       const joint=[];
       for(const [z,y] of [[1.589,.529],[1.642,.551],[1.695,.581],[1.750,.616],
         [1.804,.652],[1.858,.689],[1.907,.722],[1.944,.743]]){
-        joint.push(outer(s,z,y,.0012));
+        joint.push(outer(s,z,y,.0006));
       }
-      tube(b,'rubber',joint,.0014,0x4e5151,6);
+      tube(b,'rubber',joint,.0023,0x232627,6);
       if(s>0){
         const uv=atlasUV('door');
         b.patch('marks',24,3,(u,v)=>outer(s,mix(.375,-.586,u),mix(.232,.352,v),.0028),[s,0,0],
@@ -532,11 +579,11 @@
         // On the wide quarter the filler flap's lower edge clears the
         // overfender. Match its short tangent rather than hiding an arc.
         for(let i=0;i<=40;i++){
-          const angle=2*pi*i/40,z=1.582+.084*Math.cos(angle),y=.740+.080*Math.sin(angle);
-          const arch=arches[1],shoulder=radius+(arch.h+arch.top)*Math.sqrt(1-((z-rearAxle)/(arch.r+.100))**2);
+          const angle=2*pi*i/40,z=1.622+.074*Math.cos(angle),y=.748+.072*Math.sin(angle);
+          const arch=arches[1],shoulder=radius+(arch.h+arch.top)*Math.sqrt(1-((z-rearAxle)/(arch.r+arch.spread))**2);
           cap.push(outer(s,z,Math.max(y,shoulder+.005),.0018));
         }
-        tube(b,'rubber',cap,.0019,0x424942,6);
+        tube(b,'rubber',cap,.0022,0x242827,6);
       }
     }
   }
@@ -630,7 +677,7 @@
         const p=api.rearDeck.shutline(s,i/24);
         p[1]+=.0009;line.push(p);
       }
-      tube(b,'rubber',line,.0018,0x424846,6);
+      tube(b,'rubber',line,.0025,0x1f2324,6);
     }
   }
 

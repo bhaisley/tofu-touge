@@ -18,7 +18,7 @@ The numbers below measure the rendered glass in millimeters. Center bow is the l
 | [Sprinter Trueno AE86](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#ae86/windscreen) | 21.2 | 5.4 | 402.2 |
 | [RX-7 FD3S](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#fd3s/windscreen) | 22.5 | 8.9 | 421.8 |
 | [Savanna RX-7 FC3S](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#fc3s/windscreen) | 27.7 | 7.0 | 375.9 |
-| [Impreza WRX STi GC8](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#gc8/windscreen) | 26.5 | 9.4 | 441.0 |
+| [Impreza WRX STi GC8](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#gc8/windscreen) | 26.5 | 9.4 | 440.2 |
 | [Skyline GT-R BNR32](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#bnr32/windscreen) | 17.2 | 7.8 | 406.5 |
 
 ## Reference guide
@@ -31,6 +31,21 @@ The numbers below measure the rendered glass in millimeters. Center bow is the l
 - **Skyline** · The roof holds a flatter line into the rear glass. The wipers park low over the vented cowl, just behind the washer jets. The [R32 road car](https://toprankglobal.jp/stockdetail/106699/1992%20Nissan%20SKYLINE%20GT-R) shows the relationship between the long quarters and the rear window. [Compare the rear quarter](https://bhaisley.github.io/tofu-touge/docs/garage/?exterior#bnr32/flank)
 
 The [Japanese road-car dimensions](akina-rivals.md#chassis-and-engines) set the four rivals’ scale. Each mesh uses the wheel centers from its existing chassis. All six keep their previous camera positions, handling and sound.
+
+## Detail pass after v0.8.1
+
+The comparison gallery still shows v0.8.1. The game itself has since gained finer bodywork on all six cars. The flank meshes now keep level rows above the wheel arches, which removes the ripples that used to show in reflections there.
+
+| Car | Main changes | Checked against a photograph |
+| --- | --- | --- |
+| Trueno | Wheels, nose and bonnet pressing, panel gaps, arch lips, tail-lamp segments | Tail lamps |
+| GR86 NEO86 | Wing crowns, bolted overfenders, side vent, mesh apron, diffuser strakes | None |
+| Yellow RX-7 | Five-spoke wheels, thicker wing, higher tail panel, rear bumper, side vent | Rear three-quarter |
+| White Savanna RX-7 | Rounded corners, hatch surround, spoiler, smoked lamp ends, fuel flap, mirrors | Rear three-quarter |
+| Impreza | Paint, front wings, headlamps, grille, scoop, round fog covers, wheels | Front three-quarter |
+| Skyline | Headlamps, grille, bumper openings, bonnet, paint, tail lamps, wing, wheels | Rear three-quarter |
+
+The four rivals were compared with the [licensed photographs already in this repository](akina-rivals.md#road-cars-beside-the-game-models). Areas outside those views, and the whole NEO86 pass, rest on general knowledge of the cars.
 
 ## Reproducing the checks
 

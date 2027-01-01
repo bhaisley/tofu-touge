@@ -68,10 +68,10 @@
   const clusters={
     neo86:[.670,2.095,.71,.749,2.08,.122],
     ae86:[.569,2.051,.481,.597,2.045,.114],
-    fd3s:[.269,2.096,.562,.644,1.995,.088],
+    fd3s:[.300,2.090,.562,.698,1.986,.088],
     fc3s:[.587,2.075,.502,.599,2.057,.101],
     gc8:[.378,2.103,.576,.744,2.074,.146],
-    bnr32:[.380,2.228,.585,.653,2.158,.120]
+    bnr32:[.380,2.228,.566,.647,2.160,.130]
   };
   function panelLight(material,lamps,marks){
     const prepare=material.onBeforeCompile,prior=material.customProgramCacheKey();
