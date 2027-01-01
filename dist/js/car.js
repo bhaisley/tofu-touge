@@ -33,9 +33,9 @@
   // Shared transverse sections keep the nose, body sides and trunk tangential at their joins.
   // Station, half-width at the top of the wing, wing height, centreline height.
   const sections = [
-    [-2.060,.847,.574,.594],[-1.99,.855,.610,.617],[-1.76,.874,.675,.650],
-    [-1.51,.885,.724,.671],[-1.32,.893,.745,.694],[-1.04,.885,.760,.736],
-    [-.77,.871,.775,.777],[-.49,.869,.787,.791],[-.08,.872,.795,.801],
+    [-2.060,.847,.574,.594],[-1.99,.855,.612,.617],[-1.76,.874,.690,.648],
+    [-1.51,.886,.757,.672],[-1.32,.896,.788,.697],[-1.04,.887,.797,.738],
+    [-.77,.871,.792,.777],[-.49,.869,.793,.791],[-.08,.872,.796,.801],
     [.35,.877,.803,.810],[.71,.885,.817,.823],[1.05,.896,.847,.848],
     [1.27,.902,.857,.851],[1.52,.897,.859,.857],[1.74,.887,.852,.862],
     [1.93,.862,.849,.863],[2.025,.843,.843,.856]
@@ -60,7 +60,11 @@
       const edge=sectionAt(z,2),center=sectionAt(z,3),x=Math.abs(u);
       const nose=1-T.MathUtils.smoothstep(z,-.88,-.50);
       const bonnetCrease=.010*Math.exp(-((x-.73)**2)/.009)*Math.sin(Math.PI*x)*nose;
-      return [u*sectionAt(z,1),lerp(center,edge,x*x*(2-x))+bonnetCrease,z];
+      // The pop-up bonnet is a flat panel. Its outer fifth climbs to the GR86 wing
+      // crown, which stands well proud of the bonnet over the front axle.
+      const climb=x*x*(2-x),crown=T.MathUtils.smoothstep(x,.50,.97);
+      const wing=T.MathUtils.smoothstep(z,-2.02,-1.72)*nose*.72;
+      return [u*sectionAt(z,1),lerp(center,edge,lerp(climb,crown,wing))+bonnetCrease,z];
     },
     sideAt(side,z,y,lift=0) {
       const top=sectionAt(z,2),t=clamp((y-.12)/(top-.12),0,1);

@@ -32,6 +32,21 @@ The numbers below measure the rendered glass in millimeters. Center bow is the l
 
 The [Japanese road-car dimensions](akina-rivals.md#chassis-and-engines) set the four rivals’ scale. Each mesh uses the wheel centers from its existing chassis. All six keep their previous camera positions, handling and sound.
 
+## Detail pass after v0.8.1
+
+The comparison gallery still shows v0.8.1. The game itself has since gained finer bodywork on all six cars. The flank meshes now keep level rows above the wheel arches, which removes the ripples that used to show in reflections there.
+
+| Car | Main changes | Checked against a photograph |
+| --- | --- | --- |
+| Trueno | Wheels, nose and bonnet pressing, panel gaps, arch lips, tail-lamp segments | Tail lamps |
+| GR86 NEO86 | Wing crowns, bolted overfenders, side vent, mesh apron, diffuser strakes | None |
+| Yellow RX-7 | Five-spoke wheels, thicker wing, higher tail panel, rear bumper, side vent | Rear three-quarter |
+| White Savanna RX-7 | Rounded corners, hatch surround, spoiler, smoked lamp ends, fuel flap, mirrors | Rear three-quarter |
+| Impreza | Paint, front wings, headlamps, grille, scoop, round fog covers, wheels | Front three-quarter |
+| Skyline | Headlamps, grille, bumper openings, bonnet, paint, tail lamps, wing, wheels | Rear three-quarter |
+
+The four rivals were compared with the [licensed photographs already in this repository](akina-rivals.md#road-cars-beside-the-game-models). Areas outside those views, and the whole NEO86 pass, rest on general knowledge of the cars.
+
 ## Reproducing the checks
 
 Build the offline game with `python3 tools/standalone.py`. With Playwright and Chromium available, run `node tools/check-garage.cjs`. Set `CHROME_BIN` to use a local Chrome installation. The check prints the glass measurements, checks both RX-7 spoilers, checks the cabin in six directions and drives every car. The windshield test follows every column of the glass from bottom to top, checking curvature, slope, symmetry and the gap to the roof. Run `node tools/check-backlight.cjs` for the NEO86 rear glass, roll cage, wing, lamps and bumper.
