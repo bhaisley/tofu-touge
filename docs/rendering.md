@@ -1,4 +1,4 @@
-# Tofu Touge · picture and sound in v0.8.0
+# Tofu Touge · picture and sound in v0.9.0
 
 This build keeps the six playable cars, four lighting setups, 120 Hz driving model, controls, records and radio library. The renderer and sound engine read the simulation. The only extra driving preference is **Pause → Motion blur** on devices with the HDR path. It remembers the setting locally and respects the operating system’s reduced-motion preference.
 
@@ -43,6 +43,42 @@ The three mirrors share a rear-facing view from just behind the bumper. The door
 3. **Reflections.** Driving uses 95 stations on Haruna and 139 on Mikuni for each direction, 468 in total. Adjacent captures share one corrected lookup direction, with less positional correction near the zenith. Filtering uses a sharp lobe and a wider GGX lobe, with six directional averages for diffuse light. Inspection mode can render a fresh cube near the car. Wet pavement uses a clipped planar view, normal distortion and angle-dependent Fresnel reflectance. Lake Yamanaka reflects the horizon along moving wave normals. These are real-time approximations. A moving object between capture stations cannot appear in a static probe.
 4. **Temporal reconstruction.** On capable WebGL 2 devices the main scene uses a half-float buffer and a depth texture. The scene is drawn at the quality setting’s render scale, and the history and the finished image stay at the output resolution. A centred Halton sequence of eight or more subpixel offsets covers the missing pixels, and each sample is weighed by the distance from its true position. A Catmull-Rom filter reads the history. Current and previous transforms reproject scenery, the sprung chassis and four independently spinning wheels. Transparent effects preserve the underlying surface ID. The resolve clips history in YCoCg color space and rejects depth discontinuities. Camera cuts, teleports, long frames and output resizing reset it. A new render scale does not. Materials that dither over time share one golden-ratio phase, `TougeFilm.noisePhase`, which stays at 0.5 where the resolve is unavailable. Supported desktop GPUs add two geometry samples per pixel at up to 2.65 megapixels in the ultra setting.
 5. **Lens and display.** Three progressively smaller images isolate bright highlights for bloom. A short depth-aware shutter uses screen velocity after history is resolved, keeping blur out of the next frame. The final pass balances the light, recovers some detail, gently darkens the corners, applies ACES filmic tone mapping and converts to sRGB with low-level dithering. HDR refers to internal lighting. Output is standard dynamic range.
+
+### The ground
+
+`dist/js/surfaces.js` draws asphalt, gravel, forest floor, masonry, rock, grass and cast concrete on WebGL 2 devices with float targets and sixteen samplers. `dist/js/ground.js` holds the art: tints, moss, lichen, damp, cracks, paint wear and puddle edges. Other devices keep the original 1K materials.
+
+- **Scans.** Seven CC0 Poly Haven materials with albedo, normal, roughness, occlusion and height. The asphalt tile is 8,192 texels wide over 4.04 m, or about 0.5 mm per texel. The other six are 4,096 texels wide. Quixel Megascans cannot be redistributed in an open repository, so none are used.
+- **Neural texture compression.** Each scan is a pair of 4-bit latent grids and a 48-32-32-8 network. Any texel decodes alone from nearby latents. The asphalt takes 0.47 bits per texel for all eight channels and the others about 1.9. The codec is lossy: see the table below.
+- **Sparse virtual texture.** The network does not run per screen pixel. A small feedback pass draws the scan, mip and page that each eighth pixel wants, along with the object that won the depth test. The answer returns through a fenced buffer. The GPU then decodes the missing 128-texel pages into one atlas, coarse pages first, and a page table points to them. A page that is not ready falls back to its parent, and finally to a resident 512-texel version. If a view wants more pages than fit, all of it asks for slightly coarser ones. The game downloads a neural scan only when the feedback asks for it. Browsers in data-saving mode stay on the resident version.
+- **Stochastic sampling.** Every pixel picks one layer, one hexagonal tile offset and one mip, weighted by what a full blend would give. That costs one material fetch in place of up to nine. The temporal resolve averages the choices. Borders between two materials break up along world-space patches where a patch covers more than a pixel.
+- **Relief.** A jittered height-field march gives parallax occlusion, and a second march towards each light gives self-shadowing. Both fade out before the relief falls below a pixel. Scan occlusion, relative to that material's average, drives micro-shadowing for direct light, multiple-bounce ambient light and specular occlusion.
+- **Analytic detail.** Mineral grain, aggregate glints, grass colonies, cracks, damp, moss and tussocks are functions of position with exact gradients. They take no texture memory. Each octave fades once it is narrower than a pixel.
+
+Quality of the finest stored mip against the scan, in decibels (higher is closer):
+
+| Scan | Finest mip | Albedo | Normal | Roughness | Height |
+| --- | --- | --- | --- | --- | --- |
+| Asphalt | 8,192 px | 21.5 | 24.0 | 32.7 | 30.3 |
+| Gravel | 4,096 px | 29.0 | 22.5 | 36.5 | 27.8 |
+| Forest floor | 4,096 px | 26.8 | 21.8 | 33.5 | 29.7 |
+| Masonry | 4,096 px | 28.1 | 25.4 | 39.2 | 35.2 |
+| Rock | 4,096 px | 30.5 | 29.1 | 34.5 | 37.9 |
+| Grass | 4,096 px | 23.7 | 20.4 | 32.0 | 25.4 |
+| Concrete | 4,096 px | 32.1 | 36.9 | 41.5 | 33.8 |
+
+The fine grain of 8K asphalt resembles noise and compresses worst. Its second mip reaches 23.5 dB and its third 28.3 dB in albedo, and those are the ones a driving camera mostly shows.
+
+### Quality settings
+
+Choose **Pause → Graphics**, or add `?graphics=low`, `medium`, `high` or `ultra` to the address. Auto uses high on desktop and medium on touch devices. The same table in `dist/js/graphics.js` feeds every renderer module.
+
+| Setting | Render scale | Page atlas | Relief steps | Shadow steps | Contact shadows | Edge samples |
+| --- | --- | --- | --- | --- | --- | --- |
+| Low | 0.75 | none, resident 512-texel scans | 0 | 0 | off | 1 |
+| Medium | 0.80 | 20 MiB | 6 | 3 | on | 1 |
+| High | 0.90 | 36 MiB | 10 | 5 | on | 1 |
+| Ultra | 1.00 | 68 MiB | 16 | 8 | on | 2 where supported |
 
 ### What the GPU never has to draw
 
@@ -90,6 +126,7 @@ node tools/check-film.cjs --reduced
 node tools/check-film.cjs --webgl1 --compact --no-float
 node tools/check-fuji-sky.cjs
 node tools/check-forest.cjs
+node tools/check-surfaces.cjs
 node tools/check-visibility.cjs
 node tools/check-visibility.cjs --webgl1 --stages downhill
 node tools/check-visibility.cjs --no-float --stages downhill
@@ -115,6 +152,10 @@ The lighting sources are [Poly Haven’s CC0 panoramas](https://polyhaven.com/li
 | Haruna night | [Dikhololo Night](https://polyhaven.com/a/dikhololo_night) | `dikhololo_night_1k.hdr` |
 | Mikuni afternoon | [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | `kloofendal_48d_partly_cloudy_puresky_1k.hdr` |
 | Mikuni blue hour | [Qwantani Dawn](https://polyhaven.com/a/qwantani_dawn_puresky) | `qwantani_dawn_puresky_1k.hdr` |
+
+The ground scans are listed in `tools/surfaces/fetch.py`. To rebuild them, install PyTorch, NumPy and Pillow, then run `fetch.py`, `prepare.py`, `train.py` and `tails.py` in that folder. Training one scan takes several minutes on four CPU cores. `node tools/check-surfaces.cjs` decodes pages with an independent implementation and compares them with the GPU.
+
+`node tools/benchmark.cjs dist --out results --shots --time` photographs fixed views and times a scripted drive. It works on any release, so two builds can be measured under the same conditions.
 
 Run `node tools/bake-finishes.cjs` to rebuild the packed surface details. After changing a car’s geometry, use `node tools/bake-car-occlusion.cjs http://127.0.0.1:8477/ dist/assets/art/ae86-occlusion.webp ae86` with the relevant output and vehicle ID. After changing lighting or scenery, serve the updated game and rebuild the route reflections.
 

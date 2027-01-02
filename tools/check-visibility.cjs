@@ -130,9 +130,11 @@ async function exercise({stations,steps,fallback}){
 
   // --- Lighter shadow and mirror passes against the full car.
   w.cameraMode=0;w.reset();d.place(w.course.start+length*.4);w.render(1/60,d,true);
-  // Hold the wind and the clock still, and count as a cut to redraw every pass.
+  // Hold the wind, the clock, the dither and page streaming still, and count
+  // as a cut to redraw every pass.
   const clock=performance.now,now=clock.call(performance),elapsed=w.elapsed;performance.now=()=>now;
-  const shot=()=>{let out;w.elapsed=elapsed;w.cameraReady=false;twice=go=>{go();out=grab();};
+  const tick=f.tick,stream=w.surfaces?.update;if(stream)w.surfaces.update=()=>{};
+  const shot=()=>{let out;w.elapsed=elapsed;f.tick=tick;w.cameraReady=false;twice=go=>{go();out=grab();};
     w.render(1/60,d,false);twice=null;return out;};
   v.detail=true;shot();const light=shot(),again=shot(),noise=compare(light,again).share;
   const meshes=[];w.car.group.traverse(o=>{if(o.isMesh && Object.hasOwn(o,'onBeforeShadow'))meshes.push([o,o.onBeforeShadow]);});
@@ -140,7 +142,7 @@ async function exercise({stations,steps,fallback}){
   const shadowDiff=compare(light,shot());for(const [m,h] of meshes)m.onBeforeShadow=h;
   const reflect=v.reflect;v.reflect=()=>{};const mirrorDiff=compare(light,shot());v.reflect=reflect;
   v.detail=false;const terrainDiff=compare(light,shot());v.detail=true;
-  performance.now=clock;
+  performance.now=clock;if(stream)w.surfaces.update=stream;
   report.passes={repeatNoise:noise,shadow:shadowDiff,mirror:mirrorDiff,terrain:terrainDiff,lightShadowMeshes:meshes.length};
   check(noise===0,'The pass comparison is not repeatable');
   for(const [name,{share,peak}] of Object.entries({shadow:shadowDiff,mirror:mirrorDiff,terrain:terrainDiff}))

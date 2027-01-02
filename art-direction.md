@@ -22,6 +22,9 @@ The ground materials use Poly Haven scans at several scales. The asphalt, stone,
 - The soil and leaf litter use forest ground by Rob Tuytel. Tree cover shades the soil across the hillside. [Forest Ground 01](https://polyhaven.com/a/forrest_ground_01)
 - The eleven retaining walls use mossy masonry by Amal Kumar, with coping, local dampness and drainage outlets modeled along the road. [Mossy Stone Wall](https://polyhaven.com/a/mossy_stone_wall)
 - Exposed stone on the cut banks uses a rock face photographed by Dario Barresi and processed by Rico Cilliers. [Rock Face 03](https://polyhaven.com/a/rock_face_03)
+- Kerbs, copings, drain surrounds and garden steps use cast concrete by Charlotte Baglioni and Dario Barresi. [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008)
+
+Capable devices stream these scans as 4K and 8K neural textures. [How the ground is drawn](docs/rendering.md#the-ground)
 
 ## Original scenery
 
