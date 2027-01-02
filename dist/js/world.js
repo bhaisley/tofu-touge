@@ -319,11 +319,18 @@
       }
     }
     const wall=new T.Mesh(geometry(pos,idx,uv,faceColors),stone);
-    const concrete=new T.TextureLoader().load(window.TougeArtURLs?.['roadside-concrete.webp']||'assets/art/roadside-concrete.webp');
-    concrete.wrapS=concrete.wrapT=T.RepeatWrapping;concrete.colorSpace=T.SRGBColorSpace;concrete.anisotropy=8;
-    const coping=new T.Mesh(geometry(cap,capIdx,capUV),new T.MeshStandardMaterial({
-      color:0xa0a497,map:concrete,roughness:.87,side:T.DoubleSide}));
-    TougeFinish.surface(coping.material,'roadside-concrete',.55,.35,-1);
+    const copingGeometry=geometry(cap,capIdx,capUV);let coping;
+    if(surfaces){
+      const tints=new Float32Array(cap.length);tints.fill(.72);
+      copingGeometry.setAttribute('color',new T.BufferAttribute(tints,3));
+      coping=new T.Mesh(copingGeometry,TougeGround.structure(surfaces,1.8));
+    }else{
+      const concrete=new T.TextureLoader().load(window.TougeArtURLs?.['roadside-concrete.webp']||'assets/art/roadside-concrete.webp');
+      concrete.wrapS=concrete.wrapT=T.RepeatWrapping;concrete.colorSpace=T.SRGBColorSpace;concrete.anisotropy=8;
+      coping=new T.Mesh(copingGeometry,new T.MeshStandardMaterial({
+        color:0xa0a497,map:concrete,roughness:.87,side:T.DoubleSide}));
+      TougeFinish.surface(coping.material,'roadside-concrete',.55,.35,-1);
+    }
     const bank=geometry(earth,earthIdx,earthUV,soilColors),bankVertices=bank.attributes.position.count;
     bank.setAttribute('rim',new T.BufferAttribute(new Float32Array(bankVertices),1));
     bank.setAttribute('grassCover',new T.BufferAttribute(new Float32Array(bankVertices),1));
@@ -464,7 +471,7 @@
       yield* window.addRockCuts.steps(this.scene,course,forestFloor,groundAt,this.surfaces);
       yield;
       this.forest=yield* window.addForest.steps(this.scene,course,groundAt,forestFloor,this.walls,this.sky);
-      this.roadside=yield* window.addRoadside.steps(this.scene,course);
+      this.roadside=yield* window.addRoadside.steps(this.scene,course,this.surfaces);
       if(course.mapId==='fuji'){
         // Terrain, stands and roadside fixtures are fixed. Their visibility,
         // instance buffers and the separate moving spotlights can still change.

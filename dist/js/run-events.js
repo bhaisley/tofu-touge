@@ -156,7 +156,12 @@
     summarize(frames) {
       const sorted = frames.slice().sort((a, b) => a - b);
       const percentile = p => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] || 0;
-      return {frames: sorted.length, p95: percentile(.95), p99: percentile(.99), worst: percentile(1),
+      const total = sorted.reduce((sum, ms) => sum + ms, 0);
+      // 1% low: the mean rate across the slowest hundredth of the frames.
+      const tail = sorted.slice(-Math.max(1, Math.ceil(sorted.length / 100)));
+      const rate = (count, ms) => ms > 0 ? 1000 * count / ms : 0;
+      return {frames: sorted.length, fps: rate(sorted.length, total), low1: rate(tail.length, tail.reduce((sum, ms) => sum + ms, 0)),
+        mean: sorted.length ? total / sorted.length : 0, median: percentile(.5), p95: percentile(.95), p99: percentile(.99), worst: percentile(1),
         slow: sorted.filter(ms => ms > 1000 / 30 + .01).length};
     }
   };

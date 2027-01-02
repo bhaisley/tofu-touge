@@ -10,7 +10,7 @@
 (() => {
   'use strict';
   const T=THREE;
-  const layers=['asphalt','gravel','forest','masonry','rock','grass'];
+  const layers=['asphalt','gravel','forest','masonry','rock','grass','concrete'];
   const PAGE=128,BORDER=4,SLOT=PAGE+2*BORDER,MIPS=4,VIRTUAL=8192,TAIL=512;
   const column=[0,64,96,112];        // where each mip's page grid starts in the table
   const art=name=>window.TougeSurfaceURLs?.[name]||'assets/surfaces/'+name;
@@ -269,6 +269,18 @@
         void selectSurface(){
           sLayer=3;sTile=3.6;sDepth=.085;sUV=wallUV;
           sDx=dFdx(wallUV)*surfAtlas.w;sDy=dFdy(wallUV)*surfAtlas.w;
+        }`
+    },
+    // Poles, copings, kerbs, steps and garden boulders: UVs already run in metres.
+    structure:{
+      vertex:'uniform float uvMetres;varying vec2 castUV;varying vec3 castWorld,castUp;',
+      place:'castUV=uv*uvMetres;castWorld=(modelMatrix*vec4(transformed,1.)).xyz;castUp=mat3(modelMatrix)*normal;',
+      varyings:'varying vec2 castUV;varying vec3 castWorld,castUp;',
+      select:`
+        void selectSurface(){
+          sLayer=6;sTile=2.71;sDepth=.008;sUV=castUV/sTile;
+          sDx=dFdx(sUV)*surfAtlas.w;sDy=dFdy(sUV)*surfAtlas.w;
+          sUV+=breakTiling(sUV,1.,sNoise(4.));
         }`
     },
     rock:{
@@ -566,7 +578,7 @@
       this.feedback?.dispose();
       const scene=new T.Scene(),materials={},watched=[];
       for(const [kind,k] of Object.entries(kinds))materials[kind]=new T.ShaderMaterial({
-        name:'Visibility feedback: '+kind,glslVersion:T.GLSL3,side:T.DoubleSide,uniforms:{...this.uniforms,surfAtlas:{value:new T.Vector4()},surfPhase:{value:0},objectId:{value:0}},
+        name:'Visibility feedback: '+kind,glslVersion:T.GLSL3,side:T.DoubleSide,uniforms:{...this.uniforms,surfAtlas:{value:new T.Vector4()},surfPhase:{value:0},objectId:{value:0},uvMetres:{value:1}},
         vertexShader:k.vertex+'void main(){vec3 transformed=position;'+k.place+'gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader:`precision highp int;${library}${k.varyings}${k.select}
           uniform float objectId;layout(location=0) out highp uvec4 request;
@@ -583,7 +595,8 @@
         const kind=mesh.isMesh&&mesh.material.userData?.surface;if(!kind)return;
         const proxy=new T.Mesh(mesh.geometry,materials[kind]);proxy.matrixAutoUpdate=false;proxy.matrixWorldAutoUpdate=false;
         proxy.matrixWorld=mesh.matrixWorld;watched.push({mesh,proxy});
-        const id=1+(watched.length-1)%255;proxy.onBeforeRender=(r,s,c,g,m)=>{m.uniforms.objectId.value=id;m.uniformsNeedUpdate=true;};
+        const id=1+(watched.length-1)%255,metres=mesh.material.userData.uvMetres||1;
+        proxy.onBeforeRender=(r,s,c,g,m)=>{m.uniforms.objectId.value=id;m.uniforms.uvMetres.value=metres;m.uniformsNeedUpdate=true;};
         scene.add(proxy);
       });
       this.watched=watched;
@@ -606,9 +619,10 @@
       r.shadowMap.autoUpdate=false;r.setClearColor(0,0);
       try{
         r.setRenderTarget(f.target);r.clear();r.render(f.scene,eye);
-        const buffer=this.spare||gl.createBuffer(),bytes=w*h*4;this.spare=null;
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER,buffer);
-        if(buffer.size!==bytes){gl.bufferData(gl.PIXEL_PACK_BUFFER,bytes,gl.STREAM_READ);buffer.size=bytes;}
+        // A fresh buffer each time: browsers keep a shared-memory copy of a
+        // read-back buffer only until it is written again.
+        const buffer=gl.createBuffer(),bytes=w*h*4;
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER,buffer);gl.bufferData(gl.PIXEL_PACK_BUFFER,bytes,gl.STREAM_READ);
         gl.readPixels(0,0,w,h,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,0);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
         this.inFlight.push({buffer,bytes,sync:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0),frame:this.frame});gl.flush();
       }finally{r.setRenderTarget(previous);r.shadowMap.autoUpdate=shadow;r.setClearColor(color,alpha);}
@@ -620,7 +634,7 @@
       this.inFlight.shift();gl.deleteSync(job.sync);this.stats.readbackFrames=this.frame-job.frame;
       if(!this.seen||this.seen.length!==job.bytes)this.seen=new Uint8Array(job.bytes);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER,job.buffer);gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,this.seen);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
-      if(this.spare)gl.deleteBuffer(job.buffer);else this.spare=job.buffer;
+      gl.deleteBuffer(job.buffer);
       const counts=new Map(),seen=this.seen;let last=-1,tally=0;
       const add=()=>{if(last>=0)counts.set(last,(counts.get(last)||0)+tally);};
       this.visibleObjects=this.visibleObjects||new Uint32Array(256);
@@ -706,7 +720,6 @@
       for(const u of Object.values(this.uniforms))if(u.value.isTexture){const p=this.renderer.properties.get(u.value);if(p.__webglTexture)gl.deleteTexture(p.__webglTexture);this.renderer.properties.remove(u.value);}
       this.feedback?.dispose();gl.deleteFramebuffer(this.atlas);
       for(const j of this.inFlight){gl.deleteSync(j.sync);gl.deleteBuffer(j.buffer);}
-      if(this.spare)gl.deleteBuffer(this.spare);
       if(this.decoder){const d=this.decoder;gl.deleteProgram(d.program);gl.deleteVertexArray(d.vao);for(const t of d.stages)gl.deleteTexture(t);for(const b of d.ubo.values())gl.deleteBuffer(b);}
       this.neural.clear();
     }

@@ -42,9 +42,9 @@
     return build(surfaces,'shoulder',{
       name:'Compacted aggregate and soil',vertexColors:true,envMapIntensity:.52,
       color:`
-        vec3 ground=scan.albedo*mix(.72,1.16,scan.height);
+        vec3 ground=scan.albedo*mix(.78,1.2,scan.height);sCavity=mix(1.,sCavity,.62);
         if(sLayer==5)ground*=mix(.82,1.14,landColony.y)*meadowTint(vergeTint,1.)*vec3(.88,1.05,.8);
-        else ground*=sLayer==2?vergeTint:vColor;
+        else ground*=sLayer==2?vergeTint:vColor*1.45;
         // Run-off darkens the low line between the tarmac and the bank.
         float damp=smoothstep(.34,.7,noiseD(vergeRoad*vec2(.9,.16)+3.).x)*(1.-smoothstep(5.,7.2,abs(vergeRoad.x)));
         diffuseColor.rgb=ground*mix(1.,.62,damp*(1.-.5*scan.height));`,
@@ -68,10 +68,13 @@
           // Bitumen and crushed stone below the eight-thousand-pixel scan.
           if(sMetre<.0032&&surfMarch.w>.5){
             float near=octave(96.,sMetre);vec4 chip=aggregate(roadMetres*96.);
-            float stone=1.-smoothstep(.28,.52,chip.x);
-            diffuseColor.rgb*=mix(1.,mix(.70,.92+.42*chip.w,stone),near*.72);
-            scan.slope-=chip.yz*smoothstep(.16,.42,chip.x)*(1.-smoothstep(.45,.62,chip.x))*.42*near;
-            stoneHeight=clamp(stoneHeight+(stone-.5)*.34*near,0.,1.);
+            // Crushed stone is graded: some chips stand proud, others are
+            // buried in binder and leave only the bitumen between them.
+            float size=mix(.12,.60,chip.w*chip.w*.6+chip.w*.4),proud=smoothstep(.15,.6,chip.w);
+            float stone=(1.-smoothstep(size*.55,size,chip.x))*proud,tint=fract(chip.w*17.3);
+            diffuseColor.rgb*=mix(1.,mix(.84,.86+.44*tint,stone),near*.7);
+            scan.slope-=chip.yz*smoothstep(size*.3,size*.75,chip.x)*(1.-smoothstep(size*.8,size*1.2,chip.x))*proud*.34*near;
+            stoneHeight=clamp(stoneHeight+(stone-.4)*.30*near,0.,1.);
           }
           // Frost cracks wander across the lane where the base has settled.
           if(sMetre<.03){
@@ -107,10 +110,24 @@
         float growth=smoothstep(.42,.8,noiseD(wallUV*1.9+8.).x*.7+noiseD(wallUV*7.3).x*.3+(scan.height-.5)*.35);
         float lime=smoothstep(.62,.86,run)*(1.-growth);
         diffuseColor.rgb=scan.albedo*mix(.94,1.3,smoothstep(.25,.7,run));
-        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.72,1.16,.5)+vec3(.006,.013,.001),growth*.75);
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.74,.98,.52)+vec3(.003,.006,.001),growth*.62);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.335,.30),lime*.16)*vColor*1.18;`,
       roughness:'mix(scan.rough*.94,.97,growth*.6)',relief:'1.'
     });
+  }
+
+  function structure(surfaces,uvMetres=1,tint=1){
+    const m=build(surfaces,'structure',{
+      name:'Weathered concrete and cut stone',vertexColors:true,side:T.DoubleSide,key:String(tint),uniforms:{uvMetres:{value:uvMetres}},
+      color:`
+        // Soot and algae collect under ledges; the crowns weather pale.
+        float stain=noiseD(vec2(castWorld.x+castWorld.z,castWorld.y*.24)*2.7).x*.6+noiseD(castUV*6.3).x*.4;
+        float algae=smoothstep(.52,.78,noiseD(castWorld.xz*.9+castWorld.y*.7).x*.72+noiseD(castUV*9.).x*.28)*smoothstep(-.4,.4,castUp.y);
+        vec3 body=scan.albedo*1.62*mix(.70,1.12,smoothstep(.22,.68,stain))*mix(.8,1.08,scan.height);
+        diffuseColor.rgb=mix(body,body*vec3(.68,.78,.52),algae*.36)*vColor*${tint.toFixed(3)};`,
+      roughness:'scan.rough*.98'
+    });
+    m.userData.uvMetres=uvMetres;return m;
   }
 
   function rock(surfaces){
@@ -129,5 +146,5 @@
       roughness:'mix(scan.rough,.95,max(moss,lichen*.5))*.97'
     });
   }
-  window.TougeGround={terrain,shoulder,pavement,masonry,rock};
+  window.TougeGround={structure,terrain,shoulder,pavement,masonry,rock};
 })();

@@ -22,6 +22,7 @@ LAYERS = {
     'masonry': ('mossy_stone_wall', 1, .5, None),
     'rock': ('rock_face_03', 1, .35, 'haruna-volcanic.webp'),
     'grass': ('leafy_grass', 1, .12, None),
+    'concrete': ('concrete_wall_008', 1, .08, None),
 }
 ART = Path(__file__).resolve().parents[2] / 'dist/assets/art'
 

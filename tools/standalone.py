@@ -33,6 +33,7 @@ def main():
         "TougeMusicURLs": "assets/music/*.mp3",
         "TougeArtURLs": "assets/art/*.webp",
         "TougeEmbeddedAudio": "assets/sfx/*.wav",
+        "TougeSurfaceURLs": "assets/surfaces/*.*",
     }
     # Covers already live in the stylesheet. Keep the remaining binary assets
     # outside executable JavaScript so opening the game does not compile 28 MB
@@ -64,6 +65,7 @@ def main():
             "Mossy Stone Wall, Amal Kumar": "https://polyhaven.com/a/mossy_stone_wall",
             "Rock Face 03, Dario Barresi and Rico Cilliers": "https://polyhaven.com/a/rock_face_03",
             "Leafy Grass, Charlotte Baglioni": "https://polyhaven.com/a/leafy_grass",
+            "Concrete Wall 008, Charlotte Baglioni and Dario Barresi": "https://polyhaven.com/a/concrete_wall_008",
             "Aerial Grass Rock, Rob Tuytel": "https://polyhaven.com/a/aerial_grass_rock",
         },
     }

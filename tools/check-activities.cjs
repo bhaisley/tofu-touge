@@ -67,7 +67,12 @@ function ghostTest(){
 }
 if(require.main===module){
   ghostTest();
-  assert.deepEqual(benchmark.summarize([12,31,43,16]),{frames:4,p95:43,p99:43,worst:43,slow:1});
+  const summary=benchmark.summarize([12,31,43,16]),near=(a,b)=>assert(Math.abs(a-b)<1e-9,`${a} is not ${b}`);
+  for(const [key,value] of Object.entries({frames:4,p95:43,p99:43,worst:43,slow:1,median:16,mean:25.5}))assert.equal(summary[key],value,key);
+  near(summary.fps,1000/25.5);near(summary.low1,1000/43);
+  // Two slow frames in two hundred are exactly the slowest hundredth.
+  const long=benchmark.summarize([...Array(198).fill(10),50,30]);near(long.low1,25);assert.equal(long.frames,200);
+  assert.equal(benchmark.summarize([]).fps,0);
   console.log({clean:tryLesson(true),grip:tryLesson(false),waterDelivered:waterTest()});
 }
 module.exports={lessonInput};

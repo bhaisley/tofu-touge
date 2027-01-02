@@ -84,9 +84,11 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
     e.y=w.roadHeight(e.x,e.z,p.i)+rig.eye[2];t.y+=rig.to[2];
     this.camera.position.copy(e);this.look.copy(t);
   };
-  const settle=async()=>{for(let i=0;i<600;i++){if(!w.surfaces||w.surfaces.settled?.())break;w.render(1/60,d,false);await new Promise(f=>setTimeout(f,4));}};
+  // Let pages stream in for this view. Only the feedback pass runs, not whole frames.
+  const settle=async()=>{const s=w.surfaces;if(!s?.update)return;while(s.streaming)await new Promise(f=>setTimeout(f,20));
+    const from=s.stats.feedbackPasses;for(let i=0;i<900;i++){s.update(w.camera,gl.drawingBufferWidth,gl.drawingBufferHeight);gl.flush();await new Promise(f=>setTimeout(f,0));
+      if(s.settled()&&s.stats.feedbackPasses-from>40)break;if(!s.side||!s.neural.size)break;}};
   const out={stage,views:{}};
-  const images={};
   for(const name of viewList){
     const v=views[name];
     let station=stations[stage];if(v.station){if(v.station[stage]===undefined)continue;station=v.station[stage];}
@@ -101,7 +103,7 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
     for(let i=0;i<warm;i++){w.render(1/60,d,false);if(i%4===3)await raf();}
     fence();
     if(shots){const c=document.createElement('canvas');c.width=gl.drawingBufferWidth;c.height=gl.drawingBufferHeight;
-      w.render(1/60,d,false);c.getContext('2d').drawImage(r.domElement,0,0);images[name]=c.toDataURL('image/png');}
+      w.render(1/60,d,false);c.getContext('2d').drawImage(r.domElement,0,0);await __savePicture(name,c.toDataURL('image/png'));}
     if(time){
       // A steady 80 km/h roll from the same station, one simulated 60 Hz step per frame.
       const ms=[],js=[],id=d.placementId;let calls=0,tris=0;
@@ -128,7 +130,7 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
   out.programs=r.info.programs.length;out.scale=w.scale;out.resolution=[gl.drawingBufferWidth,gl.drawingBufferHeight];out.glError=gl.getError();
   out.surfaces=w.surfaces?.report?.()||null;out.visibility=w.visibility?.report?.()||null;
   const ext=gl.getExtension('WEBGL_debug_renderer_info');out.renderer=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
-  return {out,images};
+  return out;
 }
 (async()=>{
   const target=argv[0],out=path.resolve(opt('--out','benchmark')),label=opt('--label','run');fs.mkdirSync(out,{recursive:true});
@@ -144,6 +146,7 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
       let bytes=0,requests=0;const errors=[];
       page.on('pageerror',e=>{errors.push(e.message);if(has('--verbose'))console.error(e.stack);});page.on('console',m=>{if(m.type()==='error'){errors.push(m.text().slice(0,900));if(has('--verbose'))console.error(m.text().slice(0,2500));}});
       page.on('response',r=>{if(!/\.(mp3|wav)/.test(r.url())){requests++;bytes+=Number(r.headers()['content-length']||0);}});
+      await page.exposeFunction('__savePicture',(name,data)=>fs.writeFileSync(path.join(out,`${stage}-${name}.png`),Buffer.from(data.split(',')[1],'base64')));
       await page.addInitScript(`(${instrument})()`);
       await page.addInitScript(({stage,tier})=>{
         for(const[name,key]of[['TougeWorld','testWorld'],['TougeDrive','testDrive']]){let ctor;
@@ -158,9 +161,8 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
       await page.waitForFunction(()=>document.body.dataset.state==='countdown',null,{timeout:180000});
       const loadMs=Date.now()-t0;const loaded=bytes,loadedRequests=requests;
       await page.keyboard.press('p');await page.waitForFunction(()=>document.body.dataset.state==='paused');
-      const {out:result,images}=await page.evaluate(drive,{stage,viewList:opt('--views','chase').split(','),stations,views,
+      const result=await page.evaluate(drive,{stage,viewList:opt('--views','chase').split(','),stations,views,
         frames:Number(opt('--frames',30)),shots:has('--shots'),time:has('--time'),warm:Number(opt('--warm',16))});
-      for(const[name,data]of Object.entries(images))fs.writeFileSync(path.join(out,`${stage}-${name}.png`),Buffer.from(data.split(',')[1],'base64'));
       Object.assign(result,{loadMs,requestsAtStart:loadedRequests,MiBAtStart:+(loaded/2**20).toFixed(2),MiBTotal:+(bytes/2**20).toFixed(2),errors});
       report.push(result);console.log(JSON.stringify(result));
       if(errors.length)process.exitCode=1;

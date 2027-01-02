@@ -426,7 +426,7 @@
     return m;
   }
 
-  function* buildRoadside(scene, course) {
+  function* buildRoadside(scene, course, surfaces=null) {
     const fuji=course.mapId==='fuji';
     const group = new T.Group(); group.name = fuji?"Mikuni roadside":"Haruna roadside";
     const atlas=makeAtlas(fuji), tiles=atlas.regions;
@@ -448,6 +448,7 @@
       wire:powerLineMaterial()
     };
     TougeFinish.roadside(materials);
+    if(surfaces)materials.concrete=TougeGround.structure(surfaces);
     if(!fuji)new T.TextureLoader().load(artUrl("tofu-workshop.webp"),map=>{
       map.colorSpace=T.SRGBColorSpace;map.anisotropy=7;
       materials.interior.map=map;materials.interior.needsUpdate=true;

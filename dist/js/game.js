@@ -45,6 +45,16 @@
       objective:'Climb from Hirano before sunrise.',destination:'Take the delivery up Mikuni Pass.'}
   };
   const settings=read(settingsKey),roads=new Map();
+  const qualityNames={auto:'Auto',low:'Low',medium:'Medium',high:'High',ultra:'Ultra'};
+  const linkedQuality=new URLSearchParams(location.search).get('graphics');
+  const savedQuality=[linkedQuality,settings.graphics].find(name=>Object.prototype.hasOwnProperty.call(qualityNames,name))||'auto';
+  window.TougeGraphicsSetting=savedQuality;
+  const qualityLabel=()=>{const g=world?.graphics,name=window.TougeGraphicsSetting;return name==='auto'&&g?'Auto · '+qualityNames[g.name]:qualityNames[name];};
+  function nextQuality(){
+    const names=Object.keys(qualityNames),name=names[(names.indexOf(window.TougeGraphicsSetting)+1)%names.length];
+    window.TougeGraphicsSetting=settings.graphics=name;write(settingsKey,settings);world?.setGraphics?.(name);
+    setText('graphics-setting',qualityLabel());
+  }
   const vehicles={
     neo86:{name:'Toyota GR86',trim:'NEO86',short:'GR86',spec:'Widebody conversion · Turbocharged · Rear-wheel drive'},
     ae86:{name:'Toyota Sprinter Trueno',trim:'AE86',short:'Trueno',spec:'1983 GT-APEX · 1.6 L twin-cam · 5-speed'},
@@ -629,11 +639,13 @@
     const shutter=world.film.active && !world.reducedMotion;
     openDialog('pause','<p class="dialog-kicker">'+stages[stageId].name.toUpperCase()+'</p><h2 id="dialog-title">Run paused</h2>'+
       '<div class="settings-row"><span>Camera</span><button class="toggle-setting" id="camera-setting">'+cam+'</button></div>'+
+      (world.graphics?.modern?'<div class="settings-row"><span>Graphics</span><button class="toggle-setting" id="graphics-setting" aria-label="Graphics quality">'+qualityLabel()+'</button></div>':'')+
       (shutter?'<div class="settings-row"><span>Motion blur</span><button id="blur-setting" class="toggle-setting" aria-label="Motion blur" aria-pressed="'+world.motionBlur+'">'+(world.motionBlur?'ON':'OFF')+'</button></div>':'')+
       '<div class="settings-row"><button id="radio-setting" class="radio-setting" aria-haspopup="dialog"><span>Pass radio</span><strong>'+radio.track.title+' ›</strong></button><button id="music-setting" class="toggle-setting" aria-label="Music" aria-pressed="'+music+'">'+(music?'ON':'OFF')+'</button></div>'+volumeControls()+
       (activity==='delivery'?ghostSwitch():'')+'<div class="dialog-buttons"><button id="resume" class="primary">Resume run</button><button id="restart" class="secondary">Restart</button></div>'+
       '<div class="pause-links"><button id="pause-controls" class="text-link">Controls</button><button id="recover" class="text-link"'+(activity==='benchmark'?' hidden':'')+'>'+(activity==='hairpin'?'Retry hairpin':'Recover (+3 s)')+'</button><button id="to-menu" class="text-link">Main menu</button></div>');
     bind('resume',resume);bind('restart',begin);bind('pause-controls',()=>controls('pause'));bind('recover',recover);bind('to-menu',menu);bind('camera-setting',camera);
+    if(world.graphics?.modern)bind('graphics-setting',nextQuality);
     if(shutter)bind('blur-setting',()=>{
       settings.motionBlur=world.motionBlur=!world.motionBlur;
       write(settingsKey,settings);
@@ -714,11 +726,23 @@
       resultRow('Tofu condition',drive.integrity+'%')+'</dl><p class="dialog-tip"><span class="tip-label">NEXT ATTEMPT</span>'+result.tip+'</p>','Retry hairpin');
   }
   function finishBenchmark(){
-    const b=benchmark.summarize(profile.frames),ms=t=>t.toFixed(1)+' ms';
+    const b=benchmark.summarize(profile.frames),ms=t=>t.toFixed(1)+' ms',gl=world.renderer.getContext();
+    const card=gl.getExtension('WEBGL_debug_renderer_info'),gpu=card?gl.getParameter(card.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
+    const surface=world.surfaces?.report(),culling=world.visibility?.report?.();
+    const report={gpu,userAgent:navigator.userAgent,graphics:world.graphics?.name,requested:window.TougeGraphicsSetting,
+      output:[gl.drawingBufferWidth,gl.drawingBufferHeight],renderScale:world.film.renderScale??1,...b,
+      texturePages:surface&&{resident:surface.resident,slots:surface.slots,atlasMiB:surface.atlasMiB,tailMiB:surface.tailMiB,latentRamMiB:surface.latentRamMiB,uncompressedMiB:surface.uncompressedMiB},
+      culling,textures:world.renderer.info.memory.textures,geometries:world.renderer.info.memory.geometries};
     finishActivity('Benchmark complete','MIKUNI ASCENT / BLUE HOUR',
-      '<dl class="result-list">'+resultRow('95th percentile',ms(b.p95))+resultRow('99th percentile',ms(b.p99))+
+      '<dl class="result-list">'+resultRow('Average',b.fps.toFixed(1)+' fps')+resultRow('1% low',b.low1.toFixed(1)+' fps')+
+      resultRow('95th percentile',ms(b.p95))+resultRow('99th percentile',ms(b.p99))+
       resultRow('Worst frame',ms(b.worst))+resultRow('Frames over 33.3 ms',b.slow+' / '+b.frames)+resultRow('Frames with tire plume',String(profile.smokeFrames))+
-      '</dl><p class="dialog-tip">'+innerWidth+' × '+innerHeight+' CSS pixels · '+window.devicePixelRatio+'× display · Three measured passes.</p>','Run again');
+      (surface?.slots?resultRow('Texture pages',surface.resident+' / '+surface.slots):'')+
+      '</dl><p class="dialog-tip">'+report.output.join(' × ')+' pixels · '+(world.graphics?.modern?qualityLabel()+' · ':'')+'Three measured passes. <button id="copy-benchmark" class="text-link">Copy full report</button></p>','Run again');
+    bind('copy-benchmark',async()=>{
+      try{await navigator.clipboard.writeText(JSON.stringify(report,null,1));setText('copy-benchmark','Copied');}
+      catch{setText('copy-benchmark','Clipboard unavailable');console.log(JSON.stringify(report));}
+    });
   }
   function results(success){
     if(activity==='hairpin'){finishLesson();return;}
