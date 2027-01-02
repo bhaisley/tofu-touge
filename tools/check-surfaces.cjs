@@ -39,7 +39,6 @@ async function inspect(){
   const look=()=>{const e=w.course.at(mid,wall.side*5.2,.75),t=w.course.at(mid+2.2,wall.side*7.9,.25);w.camera.up.set(0,1,0);w.camera.position.copy(e);w.camera.lookAt(t);w.camera.updateMatrixWorld();};
   look();
   const t0=performance.now(),from=s.stats.feedbackPasses;
-  while(s.streaming)await new Promise(f=>setTimeout(f,20));
   await stream(600);const streamMs=Math.round(performance.now()-t0);
   const report=s.report();check(s.settled(),'Pages never settled: '+JSON.stringify(report));
   check(report.decoded>0&&report.resident>0,'Nothing was decoded');

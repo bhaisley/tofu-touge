@@ -392,6 +392,7 @@
   class Surfaces {
     constructor(renderer,profile,names=layers){
       this.renderer=renderer;this.gl=renderer.getContext();this.names=names;this.disposed=false;
+      this.wanted=new Map();this.arrived=0;this.frugal=!!navigator.connection?.saveData;
       this.stats={resident:0,decoded:0,evicted:0,requests:0,feedbackPasses:0,readbackFrames:0,bytes:0,decodeMs:0,missing:0};
       this.neural=new Map();this.failed=new Set();this.frame=0;this.pending=[];this.inFlight=[];this.pressure=0;this.calm=0;
       this.objects=[];this.seenObjects=new Map();
@@ -462,7 +463,6 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       for(let y=side-1;y>=0;y--)for(let x=side-1;x>=0;x--)this.slots.push({x,y,key:-1,used:-1});
       this.free=this.slots.slice();this.renderer.resetState();
-      if(side&&this.tailsLoaded)this.streamNeural();
     }
     async loadTails(){
       const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -493,22 +493,23 @@
       const gl=this.gl,A=gl.TEXTURE_2D_ARRAY;
       for(const u of ['tailColor','tailDetail','reliefMap']){gl.bindTexture(A,this.renderer.properties.get(this.uniforms[u].value).__webglTexture);gl.generateMipmap(A);}
       this.renderer.resetState();this.tailsLoaded=true;
-      if(this.side)this.streamNeural();
     }
     // Latents arrive one material at a time after the pass is playable. Until
     // then, and if a download fails, the resident tail images are sampled.
     streamNeural(){
       if(this.streaming)return;
+      // A scan is downloaded the first time the camera gets close enough to a
+      // surface to need it, busiest first. Many runs never fetch them all.
       this.streaming=(async()=>{
-        for(const name of this.names){
-          if(this.disposed||!this.side)break;
+        while(this.wanted.size&&!this.disposed&&this.side){
+          const [name]=[...this.wanted].sort((a,b)=>b[1]-a[1])[0];this.wanted.delete(name);
           if(this.neural.has(name)||this.failed.has(name))continue;
           try{
             const data=await readNeural(name+'.ntc');if(this.disposed)return;
             this.neural.set(name,data);this.stats.bytes+=data.header.bytes;
           }catch(error){this.failed.add(name);console.warn(error.message);}
         }
-      })().finally(()=>{this.streaming=null;});
+      })().finally(()=>{this.streaming=null;this.arrived=this.stats.feedbackPasses;});
     }
     buildDecoder(header){
       const gl=this.gl,inputs=header.inputs/4,hidden=header.hidden/4,make=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);return s;};
@@ -645,12 +646,15 @@
         if(k===last)tally++;else{add();last=k;tally=1;}
       }
       add();
-      const missing=[];let used=0;
+      const missing=[],wants=new Map();let used=0;
       for(const [key,count] of counts){
         const layer=key>>15,slot=this.owner[layer].get(key);
         if(slot){slot.used=this.frame;used++;}
         else if(this.neural.has(layers[layer]))missing.push([key,count]);
+        else if(!this.failed.has(layers[layer]))wants.set(layers[layer],(wants.get(layers[layer])||0)+count);
       }
+      if(!this.frugal)this.wanted=wants;
+      if(this.wanted.size)this.streamNeural();
       // Coarse pages first: each one sharpens four times the area of the next.
       missing.sort((a,b)=>(b[0]>>12&7)-(a[0]>>12&7)||b[1]-a[1]);
       this.pending=missing;this.stats.requests=counts.size;this.stats.missing=missing.length;
@@ -692,7 +696,7 @@
     // Once per displayed frame, before the scene is drawn.
     update(camera,width,height){
       this.frame++;
-      if(!this.side||!this.feedback||!this.neural.size)return;
+      if(!this.side||!this.feedback||!this.tailsLoaded)return;
       const target=this.renderer.getRenderTarget();
       if(this.dirty.size){this.flushTable();this.renderer.resetState();}
       this.collect();this.transcode(this.profile.pages);
@@ -706,7 +710,7 @@
       const m=this.uniforms.surfMarch.value,w=m.w;m.w=0;try{return draw();}finally{m.w=w;}
     }
     settled(){
-      return !this.side||!this.neural.size&&!this.streaming||(!this.streaming&&this.stats.feedbackPasses>24&&!this.stats.missing&&!this.pending.length);
+      return !this.side||(!this.streaming&&!this.wanted.size&&this.stats.feedbackPasses>Math.max(24,this.arrived+4)&&!this.stats.missing&&!this.pending.length);
     }
     report(){
       const atlas=this.side?(this.side*SLOT)**2*8:0,tail=layers.length*(TAIL*TAIL*8*4/3+4*TAIL*TAIL*4/3);

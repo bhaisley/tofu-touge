@@ -85,9 +85,9 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
     this.camera.position.copy(e);this.look.copy(t);
   };
   // Let pages stream in for this view. Only the feedback pass runs, not whole frames.
-  const settle=async()=>{const s=w.surfaces;if(!s?.update)return;while(s.streaming)await new Promise(f=>setTimeout(f,20));
+  const settle=async()=>{const s=w.surfaces;if(!s?.update)return;
     const from=s.stats.feedbackPasses;for(let i=0;i<900;i++){s.update(w.camera,gl.drawingBufferWidth,gl.drawingBufferHeight);gl.flush();await new Promise(f=>setTimeout(f,0));
-      if(s.settled()&&s.stats.feedbackPasses-from>40)break;if(!s.side||!s.neural.size)break;}};
+      if(s.settled()&&s.stats.feedbackPasses-from>40)break;if(!s.side)break;}};
   const out={stage,views:{}};
   for(const name of viewList){
     const v=views[name];

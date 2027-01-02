@@ -123,7 +123,7 @@
         // Soot and algae collect under ledges; the crowns weather pale.
         float stain=noiseD(vec2(castWorld.x+castWorld.z,castWorld.y*.24)*2.7).x*.6+noiseD(castUV*6.3).x*.4;
         float algae=smoothstep(.52,.78,noiseD(castWorld.xz*.9+castWorld.y*.7).x*.72+noiseD(castUV*9.).x*.28)*smoothstep(-.4,.4,castUp.y);
-        vec3 body=scan.albedo*1.62*mix(.70,1.12,smoothstep(.22,.68,stain))*mix(.8,1.08,scan.height);
+        vec3 body=scan.albedo*vec3(1.55,1.63,1.76)*mix(.70,1.12,smoothstep(.22,.68,stain))*mix(.8,1.08,scan.height);
         diffuseColor.rgb=mix(body,body*vec3(.68,.78,.52),algae*.36)*vColor*${tint.toFixed(3)};`,
       roughness:'scan.rough*.98'
     });
