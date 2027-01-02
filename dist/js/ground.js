@@ -14,13 +14,18 @@
         if(sLayer==4){
           // Water leaves dark runs down the face; lichen settles on the crowns.
           float seep=noiseD(vec2(passLand.x+passLand.z,passLand.y*.16)*1.3).x;
-          diffuseColor.rgb=scan.albedo*vec3(.95,.96,.93)*vColor*mix(.66,1.12,smoothstep(.2,.75,seep))*mix(.72,1.08,scan.height);
+          diffuseColor.rgb=scan.albedo*vec3(.95,.96,.93)*vColor*mix(.74,1.16,smoothstep(.2,.75,seep))*mix(.78,1.2,scan.height);
         }else if(sLayer==5){
           float straw=smoothstep(.25,.82,1.-landColony.x+.28*(landColony.y-.52));
-          float field=.78+.44*noiseD(passLand.xz*.19+11.).x;
+          // Tussocks: light catches their crowns and the ground between stays dark.
+          vec3 tuft=noiseD(passLand.xz*2.3+3.),blade=noiseD(mat2(.8,-.6,.6,.8)*passLand.xz*7.1);
+          float clump=octave(2.3,sMetre),fine=octave(7.1,sMetre)*.6;
+          float field=clamp(.60+.52*noiseD(passLand.xz*.19+11.).x+.56*clump*(tuft.x-.5)+.56*fine*(blade.x-.5)+.28*smoothstep(.3,.7,landColony.y),.5,1.52);
+          straw=clamp(straw+.9*clump*(tuft.x-.55)+.5*fine*(blade.x-.5),0.,1.);
+          scan.slope-=clump*tuft.yz*.20+fine*mat2(.8,.6,-.6,.8)*blade.yz*.16;
           diffuseColor.rgb=scan.albedo*mix(vec3(.74,1.12,.83),vec3(1.03,.97,.78),straw)*mix(.82,1.14,landColony.y)*field${fuji?'*vec3(1.03,.93,.77)':''};
-          diffuseColor.rgb*=meadowTint(vColor,1.)*mix(.74,1.14,scan.height);
-        }else diffuseColor.rgb=scan.albedo*vColor*mix(.76,1.12,scan.height);`,
+          diffuseColor.rgb*=meadowTint(vColor,1.)*mix(.82,1.22,scan.height);
+        }else diffuseColor.rgb=scan.albedo*vColor*mix(.82,1.2,scan.height);`,
       roughness:fuji?'max(.82,scan.rough)':'max(.3,scan.rough)',relief:'.95',
       after:{
         ...(fuji?{'#include <lights_fragment_end>':`#include <lights_fragment_end>
@@ -123,7 +128,7 @@
         // Soot and algae collect under ledges; the crowns weather pale.
         float stain=noiseD(vec2(castWorld.x+castWorld.z,castWorld.y*.24)*2.7).x*.6+noiseD(castUV*6.3).x*.4;
         float algae=smoothstep(.52,.78,noiseD(castWorld.xz*.9+castWorld.y*.7).x*.72+noiseD(castUV*9.).x*.28)*smoothstep(-.4,.4,castUp.y);
-        vec3 body=scan.albedo*vec3(1.55,1.63,1.76)*mix(.70,1.12,smoothstep(.22,.68,stain))*mix(.8,1.08,scan.height);
+        vec3 body=scan.albedo*vec3(2.02,2.22,3.0)*mix(.70,1.12,smoothstep(.22,.68,stain))*mix(.8,1.08,scan.height);
         diffuseColor.rgb=mix(body,body*vec3(.68,.78,.52),algae*.36)*vColor*${tint.toFixed(3)};`,
       roughness:'scan.rough*.98'
     });
@@ -140,7 +145,7 @@
         float patchy=noiseD(rockUV*4.7).x*.55+noiseD(rockUV*17.3+5.).x*.3+noiseD(rockUV*61.).x*.15*octave(61./2.7,sMetre)+.075*(1.-octave(61./2.7,sMetre));
         float lichen=smoothstep(.55,.68,patchy)*smoothstep(-.1,.5,up.y);
         float moss=smoothstep(.45,.72,noiseD(rockWorld.xz*1.1+2.).x*.7+up.y*.34+(.5-scan.height)*.3);
-        diffuseColor.rgb=scan.albedo*mix(vec3(.74,.75,.77),vec3(1.14,1.08,1.),band)*mix(.66,1.14,scan.height);
+        diffuseColor.rgb=scan.albedo*mix(vec3(.74,.75,.77),vec3(1.14,1.08,1.),band)*mix(.74,1.2,scan.height);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.43,.44,.35),lichen*.34);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.10,.028)*(.6+.9*scan.height),moss*.72)*vColor*1.1;`,
       roughness:'mix(scan.rough,.95,max(moss,lichen*.5))*.97'

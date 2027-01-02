@@ -63,6 +63,15 @@
       vec2 p=gl_FragCoord.xy+5.588238*k;
       return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))+surfPhase+k*.38196601);
     }
+    // Where two materials meet they interlock in patches the size of a leaf or
+    // a clod. Patches too small to see fall back to a per-pixel choice.
+    float meet(vec2 p,float metre,float k){
+      float noise=sNoise(k),near=octave(5.,metre);
+      if(near<=0.)return noise;
+      float fine=octave(23.,metre)*.26;
+      float patchy=.36*noiseD(p*1.3+k*7.).x+.38*noiseD(p*7.3-k*3.).x+fine*noiseD(p*23.+k).x+(.26-fine)*.5;
+      return mix(noise,clamp(smoothstep(.2,.8,patchy)+(noise-.5)*.34,0.,.9999),near);
+    }
     struct Scan{vec3 albedo;float height;vec2 slope;float rough;float ao;};
     // Triangular lattice of random offsets (Heitz and Neyret, 2018; Mikkelsen, 2022).
     // One of the three overlapping patches is drawn per pixel instead of blending all.
@@ -215,7 +224,7 @@
           landGrass=grassWeight(passGrass,landColony)*(1.-smoothstep(.17,.52,steep));
           float strata=.51+.24*sin(passLand.y*.47+passLand.x*.069)+.18*sin(passLand.z*.14+sin(passLand.x*.073))+.22*(landColony.y-.5);
           landRock=smoothstep(.12,.31,steep)*smoothstep(.32,.68,strata)*.9;
-          float pick=sNoise(1.);
+          float metre=min(length(dx),length(dy))*surfAtlas.w,pick=meet(passLand.xz+passLand.y*.7,metre,1.);
           // Keep a blend only where it is visible as one; elsewhere commit to a layer.
           if(pick<smoothstep(.12,.88,landRock)){
             bool side=sNoise(2.)<smoothstep(.28,.72,abs(n.x)/(abs(n.x)+abs(n.z)+.0001));
@@ -224,7 +233,7 @@
             sUV=(side?vec2(s*passLand.z,passLand.y):vec2(s*passLand.x,passLand.y))/sTile;
             sDx=(side?vec2(s*dx.z,dx.y):vec2(s*dx.x,dx.y))/sTile;sDy=(side?vec2(s*dy.z,dy.y):vec2(s*dy.x,dy.y))/sTile;
           }else{
-            bool green=sNoise(3.)<smoothstep(.1,.9,landGrass);
+            bool green=meet(passLand.xz,metre,3.)<smoothstep(.1,.9,landGrass);
             sLayer=green?5:2;sTile=green?2.:2.6;sDepth=green?.045:.05;
             sUV=passLand.xz/sTile;sDx=dx.xz/sTile;sDy=dy.xz/sTile;
           }
@@ -242,9 +251,9 @@
           landColony=colonies(vergeLand.xz);float edge=abs(vergeRoad.x)+(noiseD(vergeLand.xz*.37+5.).x-.5)*2.4;
           vergeLeaf=smoothstep(5.48,8.45,edge);
           landGrass=grassWeight(vergeCover,landColony)*smoothstep(5.12,7.45,edge)*(1.-smoothstep(.17,.52,1.-vergeUp));
-          bool green=sNoise(1.)<smoothstep(.1,.9,landGrass),leaf=sNoise(2.)<smoothstep(.1,.9,vergeLeaf);
-          vec2 p=green||leaf?vergeLand.xz:vergeRoad;
-          vec3 dx=dFdx(vergeLand),dy=dFdy(vergeLand);vec2 rx=dFdx(vergeRoad),ry=dFdy(vergeRoad);
+          vec3 dx=dFdx(vergeLand),dy=dFdy(vergeLand);float metre=min(length(dx),length(dy))*surfAtlas.w;
+          bool green=meet(vergeLand.xz,metre,1.)<smoothstep(.1,.9,landGrass),leaf=meet(vergeLand.zx,metre,2.)<smoothstep(.1,.9,vergeLeaf);
+          vec2 p=green||leaf?vergeLand.xz:vergeRoad;vec2 rx=dFdx(vergeRoad),ry=dFdy(vergeRoad);
           sLayer=green?5:leaf?2:1;sTile=green?2.:leaf?2.6:2.5;sDepth=green?.045:leaf?.05:.022;
           sUV=p/sTile;sDx=(green||leaf?dx.xz:rx)/sTile*surfAtlas.w;sDy=(green||leaf?dy.xz:ry)/sTile*surfAtlas.w;
           sUV+=breakTiling(sUV,1.1,sNoise(4.));
@@ -302,7 +311,10 @@
     sUV=traceRelief(sUV,normalize(vViewPosition),sNoise(6.));
     Scan scan=readScan(sUV,sNoise(7.));
     addGrain(scan,sLayer==4||sLayer==0?1.:.7);
-    sCavity=scan.ao;`;
+    // The scan's own average is already in its colour and in the scene's light.
+    // Only what is deeper than average counts as a cavity.
+    const float openness[7]=float[7](.965,.712,.477,.937,.915,.740,.970);
+    sCavity=clamp(scan.ao/openness[sLayer]*.94+.06,0.,1.);`;
 
   function material(surfaces,kind,{pars='',color,roughness='scan.rough',normal='',relief='1.',after={},uniforms={},name,key='',...extra}){
     const k=kinds[kind],m=new T.MeshStandardMaterial({name:name||'Scanned '+kind,roughness:1,metalness:0,...extra});
