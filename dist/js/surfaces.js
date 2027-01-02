@@ -455,7 +455,7 @@
     configure(profile){
       this.profile=profile;const gl=this.gl,u=this.uniforms,side=profile.atlas;
       u.surfMarch.value.set(profile.reliefSteps,profile.shadowSteps,profile.procedural,side?1:0);
-      u.surfAtlas.value.y=Math.max(1,profile.anisotropy);u.this.baseBias=profile.lodBias;this.pressure=0;this.aim();
+      u.surfAtlas.value.y=Math.max(1,profile.anisotropy);this.baseBias=profile.lodBias;this.pressure=0;this.aim();
       if(this.side===side)return;
       this.side=side;this.slots=[];this.pages=new Map();this.owner.forEach(m=>m.clear());
       for(let i=0;i<this.table.length;i+=4)this.table[i+2]=255;
