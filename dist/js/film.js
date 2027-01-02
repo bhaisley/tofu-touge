@@ -82,10 +82,15 @@
       if(tag> -7.5)return lastBody*clip;
       return lastWheel[clamp(int(-tag-7.5),0,3)]*clip;
     }`;
+  // Temporal upsampling. The scene is rasterized on a coarser grid whose
+  // offset moves every frame. A sample's true position is its texel centre
+  // minus that offset, so each output pixel weighs the nine closest samples by
+  // distance and adds them to a full-resolution history. A frame that has no
+  // sample near this pixel barely counts.
   const resolve=motion+`
     uniform highp sampler2D history, occlusion;
-    uniform vec2 contactSize;
-    uniform float reuse, hasContacts, stableWeight;
+    uniform vec2 contactSize, outPixel, jitter, sharpness;
+    uniform float reuse, hasContacts, stable, age, typical;
     vec3 toYCoCg(vec3 rgb){
       return vec3(dot(rgb,vec3(.25,.5,.25)),(rgb.r-rgb.b)*.5,(2.*rgb.g-rgb.r-rgb.b)*.25);
     }
@@ -96,9 +101,9 @@
       float w=weight/(1.+diff*diff);
       return vec2(sampleAO.x*w,w);
     }
-    float visibility(float z) {
+    float visibility(vec2 uv,float z) {
       if(hasContacts<.5 || z>=72.)return 1.;
-      vec2 p=st*contactSize-.5, f=fract(p);
+      vec2 p=uv*contactSize-.5, f=fract(p);
       ivec2 q=ivec2(floor(p));
       vec2 a=contactTap(q,z,(1.-f.x)*(1.-f.y))+
              contactTap(q+ivec2(1,0),z,f.x*(1.-f.y))+
@@ -106,53 +111,137 @@
              contactTap(q+ivec2(1),z,f.x*f.y);
       return (a.x+.035)/(a.y+.035);
     }
+    float gentler(float a,float b){return abs(a)<abs(b)?a:b;}
+    // Bilinear history loses a little detail every frame it moves. Five taps
+    // of a Catmull-Rom filter keep it; bounding the result by the taps stops
+    // the negative lobes from ringing around lamps.
+    vec3 pastColor(vec2 uv){
+      vec2 p=uv/outPixel, c=floor(p-.5)+.5, f=p-c;
+      const float k=.65;
+      vec2 w0=-k*f*(1.-f)*(1.-f), w1=1.+f*f*(k-3.+(2.-k)*f), w3=-k*f*f*(1.-f);
+      vec2 w2=1.-w0-w1-w3, w12=w1+w2;
+      vec2 a=(c-1.)*outPixel, m=(c+w2/w12)*outPixel, b=(c+2.)*outPixel;
+      vec3 t0=texture2D(history,m).rgb;
+      vec3 t1=texture2D(history,vec2(a.x,m.y)).rgb, t2=texture2D(history,vec2(b.x,m.y)).rgb;
+      vec3 t3=texture2D(history,vec2(m.x,a.y)).rgb, t4=texture2D(history,vec2(m.x,b.y)).rgb;
+      float k0=w12.x*w12.y,k1=w0.x*w12.y,k2=w3.x*w12.y,k3=w12.x*w0.y,k4=w12.x*w3.y;
+      vec3 sum=(t0*k0+t1*k1+t2*k2+t3*k3+t4*k4)/(k0+k1+k2+k3+k4);
+      vec3 low=min(t0,min(min(t1,t2),min(t3,t4))), high=max(t0,max(max(t1,t2),max(t3,t4)));
+      // The middle tap is itself an average, so a true peak may pass the taps.
+      vec3 room=.35*(high-low);
+      return clamp(sum,max(vec3(0.),low-room),high+room);
+    }
     void main(){
-      float depth=texture2D(zBuffer,st).r, z=linearZ(depth);
-      vec4 now=texture2D(sceneImage,st);
-      float ao=visibility(z);
-      vec3 color=now.rgb*ao;
-      vec4 last=previousClip(st,depth,now.a);
-      vec2 prev=.5+.5*last.xy/max(last.w,.0001);
-      if(reuse>.5 && last.w>.001 && all(lessThan(abs(prev-.5),.5-pixel*.5))){
-        vec4 old=texture2D(history,prev);
-        if(stableWeight>0.){
-          gl_FragColor=vec4(mix(color,old.rgb,stableWeight),z);
+      vec2 centre=st/pixel+jitter;
+      ivec2 base=ivec2(floor(centre)), top=textureSize(sceneImage,0)-1;
+      vec2 toBase=vec2(base)+.5-centre;
+      // Sharp and wide estimates of the current frame: the first feeds the
+      // history, the second stands in where there is none.
+      vec4 fine=vec4(0.), broad=vec4(0.);
+      vec3 lo=vec3(1.e4),hi=vec3(-1.e4),lo2=lo,hi2=hi,m1=vec3(0.),m2=vec3(0.);
+      float d[9];
+      float nearest=2.,farthest=0.,tag=1.,frontTag=1.,confidence=0.,total=0.;
+      vec2 front=vec2(0.);
+      for(int i=0;i<9;i++){
+        ivec2 o=ivec2(i%3,i/3)-1, q=clamp(base+o,ivec2(0),top);
+        vec4 s=texelFetch(sceneImage,q,0);
+        float depth=texelFetch(zBuffer,q,0).r;
+        d[i]=depth;
+        vec2 away=toBase+vec2(o);
+        if(i==4)tag=s.a;
+        if(depth<nearest){nearest=depth;frontTag=s.a;front=away;}
+        farthest=max(farthest,depth);
+        // An overflowed highlight is infinite and would poison the history.
+        vec3 v=toYCoCg(min(s.rgb,vec3(200.)));
+        // Weigh in a compressed domain: one glint must not own the pixel.
+        float calm=1./(1.+v.x);
+        float w=exp(-dot(away*away,sharpness));
+        confidence=max(confidence,w);
+        fine+=vec4(v,1.)*(w*calm);
+        float near=exp(-1.05*dot(away,away));
+        broad+=vec4(v,1.)*(near*near*calm);
+        // Keep the runners-up as well. See the clip box below.
+        lo2=min(lo2,max(lo,v));lo=min(lo,v);
+        hi2=max(hi2,min(hi,v));hi=max(hi,v);
+        // Weighted moments slide smoothly as the nine samples change. An equal
+        // count would print the scene grid on soft moving light.
+        m1+=v*near;m2+=v*v*near;total+=near;
+      }
+      // Device depth is linear across a plane. Extend it from the sample to
+      // this pixel, or the road would reproject half a pixel off up close.
+      float depth=d[4]-dot(toBase,vec2(gentler(d[5]-d[4],d[4]-d[3]),gentler(d[7]-d[4],d[4]-d[1])));
+      depth=clamp(depth,nearest,farthest);
+      float z=linearZ(depth), zNear=linearZ(nearest), zFar=linearZ(farthest);
+      float ao=visibility(centre*pixel,linearZ(d[4]));
+      vec3 cur=broad.rgb/broad.a*ao;
+      vec3 color=max(vec3(0.),fromYCoCg(cur));
+      // Pixels bordering something closer follow the closer surface, so the
+      // antialiased rim of the car travels with the car.
+      bool rim=(frontTag<0. && frontTag!=tag) || linearZ(d[4])>zNear*1.06+.03;
+      vec4 last;
+      vec2 prev;
+      if(rim){
+        tag=frontTag;
+        vec2 uv=st+front*pixel;
+        last=previousClip(uv,nearest,tag);
+        prev=st+.5+.5*last.xy/max(last.w,.0001)-uv;
+      }else{
+        last=previousClip(st,depth,tag);
+        prev=.5+.5*last.xy/max(last.w,.0001);
+      }
+      if(reuse>.5 && last.w>.001 && all(lessThan(abs(prev-.5),.5-outPixel*.5))){
+        vec3 sharp=fine.rgb/max(fine.a,1.e-8)*ao;
+        // Running mean for the frames since a cut, weighted by how well each
+        // one sampled this pixel. A parked view stays in this mode.
+        float fresh=confidence/(confidence+age*typical);
+        if(stable>.5){
+          vec3 old=texture2D(history,prev).rgb;
+          gl_FragColor=vec4(mix(old,max(vec3(0.),fromYCoCg(sharp)),fresh),z);
           return;
         }
-        float dz=abs(old.a-last.w*z)/(.018+.017*last.w*z);
-        vec3 c=toYCoCg(color);
-        vec3 lo=c,hi=c,m1=c,m2=c*c;
+        float oldZ=texture2D(history,prev).a;
+        vec3 old=toYCoCg(pastColor(prev));
+        // Anything between the nearest and farthest neighbour is a plausible
+        // previous depth. Outside that range the surface was hidden.
+        float dz=max(0.,max(zNear*last.w-oldZ,oldZ-zFar*last.w))/(.018+.017*last.w*z);
+        vec3 mean=m1*ao/total,sigma=sqrt(max(m2*ao*ao/total-mean*mean,vec3(0.)));
+        float speed=length((prev-st)/outPixel);
+        float still=1.-smoothstep(.1,4.,speed);
+        // Stochastic materials produce lone extreme samples. In motion, move
+        // the limits toward the runner-up so that one cannot open the box.
+        float doubt=.65*(1.-still);
+        lo=mix(lo,lo2,doubt)*ao;hi=mix(hi,hi2,doubt)*ao;
+        vec3 range=sigma*mix(1.1,1.8,still)+vec3(.00085+.006*mean.x);
+        lo=max(lo,mean-range);hi=min(hi,mean+range);
         // Clip history along its chroma vector, rather than clamping the
         // channels independently. Edges stay neutral even on the red LEDs.
-        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-          if(x==0 && y==0)continue;
-          vec3 v=toYCoCg(texture2D(sceneImage,st+vec2(x,y)*pixel).rgb)*ao;
-          lo=min(lo,v);hi=max(hi,v);m1+=v;m2+=v*v;
-        }
-        vec3 mean=m1/9.,sigma=sqrt(max(m2/9.-mean*mean,vec3(0.)));
-        float speed=length((prev-st)/pixel);
-        float still=1.-smoothstep(.1,4.,speed);
-        vec3 range=sigma*mix(1.1,1.8,still)+vec3(.00085+.006*c.x);
-        lo=max(lo,mean-range);hi=min(hi,mean+range);
-        vec3 middle=(hi+lo)*.5,ext=(hi-lo)*.5+vec3(.0004+.004*c.x);
-        vec3 delta=toYCoCg(old.rgb)-middle;
-        vec3 scale=abs(delta)/ext;
-        vec3 prior=middle+delta/max(1.,max(scale.x,max(scale.y,scale.z)));
-        float change=abs(prior.x-c.x)/(max(prior.x,c.x)+.045);
-        float keep=mix(.61,.91,still)*(1.-smoothstep(.55,2.5,dz)*(1.-.79*still));
-        keep*=1.-(.82-.53*still)*smoothstep(.24,.88,change);
-        // A narrow moving window seal can alternate from black to white even
-        // with perfect reprojection. Trust the clipped history on the body if
-        // the reprojected depth agrees. Do not trail the spinning rims or road.
-        if(now.a<0. && now.a> -7.5){
-          float edge=smoothstep(.18,.65,(hi.x-lo.x)/(.035+hi.x));
-          float lock=(1.-smoothstep(.65,2.1,dz))*(1.-smoothstep(7.,28.,speed));
-          keep=max(keep,(.66+.17*still)*edge*lock);
-        }
+        vec3 middle=(hi+lo)*.5,ext=(hi-lo)*.5+vec3(.0004+.004*mean.x);
+        vec3 delta=old-middle,scale=abs(delta)/ext;
+        float excess=max(scale.x,max(scale.y,scale.z));
+        vec3 prior=middle+delta/max(1.,excess);
+        float contrast=(hi.x-lo.x)/(.035+hi.x);
+        // Where light slides over a smooth road, pixels that got a sample
+        // would update ahead of their neighbours and draw the scene grid.
+        // With no detail to protect, blend the wide estimate in evenly.
+        float even=(1.-smoothstep(.05,.3,contrast))*(1.-still);
+        float trust=mix(confidence,.5,even);
+        float take=trust/(trust+mix(1.,10.,still));
+        // Spinning rims change faster than any vector can describe.
+        if(tag< -7.5)take=max(take,mix(.3,take,still));
+        // Flicker shows on high-contrast edges the history already agrees
+        // with. Slow down there, by no more than half.
+        float edge=smoothstep(.18,.65,contrast);
+        take*=1.-.5*edge*(1.-smoothstep(.8,1.6,excess))*still;
+        // History far outside the box was wrong, not noisy.
+        take=max(take,.34*smoothstep(1.6,5.,excess)*(1.-.6*still));
+        take=mix(take,1.,smoothstep(.55,2.5,dz)*(1.-.79*still));
+        take=max(take,fresh);
+        cur=mix(sharp,cur,max(even,smoothstep(.45,.8,take)));
         // Blend in a compressed luminance domain to suppress sparkling
         // subpixel specular highlights while preserving true HDR in history.
-        float weight=keep*(1.+c.x)/max(.0001,1.+mix(prior.x,c.x,keep));
-        color=mix(color,max(vec3(0.),fromYCoCg(prior)),weight);
+        float keep=1.-take;
+        float weight=keep*(1.+cur.x)/max(.0001,1.+mix(prior.x,cur.x,keep));
+        color=max(vec3(0.),fromYCoCg(mix(cur,prior,weight)));
       }
       gl_FragColor=vec4(clamp(color,vec3(0.),vec3(48.)),z);
     }`;
@@ -183,17 +272,18 @@
   const finish=motion+`
     uniform highp sampler2D sharpFrame, tightBloom, softBloom, veilBloom;
     uniform vec3 toKey, upAxis, hazeTint, balance;
-    uniform vec2 atmosphere;
+    uniform vec2 atmosphere, outPixel, jitter;
     uniform float shutter, radiusLimit, glare, detail, cornerFalloff, toe;
     vec3 motionExposure(vec4 centre,out float blur){
       blur=0.;
       if(shutter<=0.)return centre.rgb;
-      vec4 last=previousClip(st,texture2D(zBuffer,st).r,texture2D(sceneImage,st).a);
-      vec2 pixels=(st-(.5+.5*last.xy/max(last.w,.001)))/pixel*shutter;
+      vec2 at=st+jitter*pixel;
+      vec4 last=previousClip(st,texture2D(zBuffer,at).r,texture2D(sceneImage,at).a);
+      vec2 pixels=(st-(.5+.5*last.xy/max(last.w,.001)))/outPixel*shutter;
       float lengthPx=length(pixels);
       blur=smoothstep(.75,2.2,lengthPx);
       if(blur<=.001 || last.w<.001)return centre.rgb;
-      vec2 stepUV=pixel*pixels*min(1.,radiusLimit/lengthPx)/6.;
+      vec2 stepUV=outPixel*pixels*min(1.,radiusLimit/lengthPx)/6.;
       float span=.015+.025*centre.w;
       vec4 sum=vec4(centre.rgb,1.);
       for(int i=-3;i<=3;i++){
@@ -228,10 +318,10 @@
       if(blur<1. && detail>0.){
         // Reuse the sharpening taps to suppress one-pixel stair steps on
         // high-contrast oblique edges newly uncovered by camera motion.
-        vec3 e=texture2D(sharpFrame,st+vec2(pixel.x,0.)).rgb;
-        vec3 w=texture2D(sharpFrame,st-vec2(pixel.x,0.)).rgb;
-        vec3 n=texture2D(sharpFrame,st+vec2(0.,pixel.y)).rgb;
-        vec3 s=texture2D(sharpFrame,st-vec2(0.,pixel.y)).rgb;
+        vec3 e=texture2D(sharpFrame,st+vec2(outPixel.x,0.)).rgb;
+        vec3 w=texture2D(sharpFrame,st-vec2(outPixel.x,0.)).rgb;
+        vec3 n=texture2D(sharpFrame,st+vec2(0.,outPixel.y)).rgb;
+        vec3 s=texture2D(sharpFrame,st-vec2(0.,outPixel.y)).rgb;
         vec3 avg=(e+w+n+s)*.25;
         const vec3 k=vec3(.25,.625,.125);
         float across=min(abs(dot(e-w,k)),abs(dot(n-s,k)));
@@ -265,9 +355,28 @@
   const v=value=>({value});
   const matrix=()=>new T.Matrix4();
   const halton=(i,b)=>{let f=1,t=0;while(i){f/=b;t+=f*(i%b);i=Math.floor(i/b);}return t;};
-  const pattern=Array.from({length:8},(_,i)=>new T.Vector2(halton(i+1,2),halton(i+1,3)));
-  const centroid=pattern.reduce((v,p)=>v.add(p),new T.Vector2()).multiplyScalar(1/pattern.length);
-  for(const p of pattern)p.sub(centroid);
+  const clamp=T.MathUtils.clamp;
+  // The fewer scene samples per output pixel, the more offsets it takes to
+  // visit every output pixel about eight times.
+  function jitters(scale){
+    const pattern=Array.from({length:clamp(Math.round(8/(scale*scale)),8,32)},(_,i)=>new T.Vector2(halton(i+1,2),halton(i+1,3)));
+    const centroid=pattern.reduce((v,p)=>v.add(p),new T.Vector2()).multiplyScalar(1/pattern.length);
+    for(const p of pattern)p.sub(centroid);
+    return pattern;
+  }
+  // Falloff of the reconstruction kernel per squared output pixel. The mean
+  // weight of the closest sample normalizes the running average.
+  const falloff=3;
+  function typicalWeight(scale){
+    let sum=0;
+    for(let i=0;i<16;i++)sum+=Math.exp(-falloff*((i+.5)/32/scale)**2);
+    return (sum/16)**2;
+  }
+  // Shared by every material that dithers over time. It exists before the
+  // first Film so scenery can bind it, and rests at one half without a resolve.
+  const noisePhase=v(.5),golden=.6180339887498949;
+  // Texture LOD bias that gives materials back the output grid's mip level.
+  const mipBias=v(0);
   function buffer(name,depth=false,format=T.RGBAFormat){
     const target=new T.WebGLRenderTarget(1,1,{
       format,type:T.HalfFloatType,depthBuffer:depth,stencilBuffer:false,
@@ -287,9 +396,14 @@
   });
   class Film {
     constructor(renderer,coarse){
-      this.renderer=renderer;
+      this.renderer=renderer;this.noisePhase=noisePhase;noisePhase.value=.5;
+      this.mipBias=mipBias;mipBias.value=0;
+      // Scene pixels per output pixel along each axis, and wanted coverage
+      // samples. World.setGraphics and the frame budget change them.
+      this.renderScale=this.fullScale=1;this.msaa=0;this.allowContacts=true;
       this.active=renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float');
-      this.stats={active:this.active,history:0,cuts:0,passes:0,contacts:false,shutter:0,quality:coarse?1:2};
+      this.stats={active:this.active,history:0,cuts:0,passes:0,contacts:false,shutter:0,quality:coarse?1:2,
+        renderScale:1,scene:[0,0],output:[0,0],samples:0};
       if(!this.active)return;
       this.coarse=coarse;
       const gl=renderer.getContext();
@@ -297,7 +411,7 @@
       // count, on matching depth and colour formats, below the memory cap.
       this.coverage=!coarse && [gl.RGBA16F,gl.DEPTH_COMPONENT24].every(format=>
         gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES)?.includes(2));
-      this.size=new T.Vector2();
+      this.size=new T.Vector2();this.pattern=jitters(1);this.tick=0;
       this.quad=new T.BufferGeometry();
       this.quad.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
       this.camera=new T.Camera();
@@ -313,9 +427,9 @@
       this.invWorld=matrix();this.chassis=v(matrix());this.writePart=v(0);
       this.eye=new T.Vector3();this.look=new T.Quaternion();
       this.uniforms={
-        pixel:v(new T.Vector2()),lens:v(new T.Vector4()),zBuffer:v(this.color.depthTexture),
+        pixel:v(new T.Vector2()),outPixel:v(new T.Vector2()),jitter:v(new T.Vector2()),sharpness:v(new T.Vector2()),lens:v(new T.Vector4()),zBuffer:v(this.color.depthTexture),
         sceneImage:v(this.color.texture),history:v(null),occlusion:v(this.contact.texture),
-        contactSize:v(new T.Vector2()),reuse:v(0),stableWeight:v(0),hasContacts:v(0),phase:v(0),
+        contactSize:v(new T.Vector2()),reuse:v(0),stable:v(0),age:v(0),typical:v(1),hasContacts:v(0),phase:noisePhase,
         lastWorld:v(this.delta[0]),lastBody:v(this.delta[1]),lastWheel:v(this.delta.slice(2)),
         sunContact:v(0),toKey:v(new T.Vector3()),upAxis:v(new T.Vector3()),
         atmosphere:v(new T.Vector2()),hazeTint:v(new T.Vector3()),balance:v(new T.Vector3()),
@@ -382,19 +496,44 @@
         material.customProgramCacheKey=()=>prior+(spin?'|spinning':'|sprung');
       }
     }
+    configure(graphics){
+      if(!graphics || !this.active)return;
+      // A GPU without sixteen samplers resolves to the low table row for its
+      // materials. It could always afford native pixels and contact shadows,
+      // so keep both unless the player asked for the low setting.
+      const fallback=graphics.modern===false && graphics.requested!=='low';
+      this.renderScale=this.fullScale=fallback?1:graphics.renderScale;
+      this.msaa=graphics.msaa;this.allowContacts=fallback || !!graphics.contacts;
+      this.resize();
+    }
+    // Frames a parked view needs to visit its subpixel pattern three times.
+    get settleFrames(){return this.active?this.pattern.length*3:0;}
     resize(){
-      if(!this.active)return;
-      const size=this.renderer.getDrawingBufferSize(this.size),w=size.x,h=size.y;
-      if(this.color.width===w && this.color.height===h)return;
-      this.color.samples=this.coverage && w*h<=2650000 && this.stats.quality===2 &&
+      if(!this.active || !this.targets)return;
+      const size=this.renderer.getDrawingBufferSize(this.size),w=size.x,h=size.y,u=this.uniforms,s=this.stats;
+      if(this.temporal[0].width!==w || this.temporal[0].height!==h){
+        for(const rt of this.temporal)rt.setSize(w,h);
+        u.outPixel.value.set(1/w,1/h);
+        this.pyramid.forEach((rt,i)=>rt.setSize(Math.ceil(w/(4<<i)),Math.ceil(h/(4<<i))));
+        this.frame=0;
+      }
+      // The history knows nothing about the scene grid, so a new render scale
+      // replaces two targets and the picture carries on.
+      const scale=clamp(this.renderScale,.25,1),sw=Math.max(1,Math.round(w*scale)),sh=Math.max(1,Math.round(h*scale));
+      const samples=this.coverage && this.msaa>0 && sw*sh<=2650000 && s.quality===2 &&
         this.renderer.getPixelRatio()>=.99 ? 2 : 0;
-      this.stats.samples=this.color.samples;
-      for(const rt of [this.color,...this.temporal])rt.setSize(w,h);
-      this.contact.setSize(Math.ceil(w/2),Math.ceil(h/2));
-      this.uniforms.contactSize.value.set(this.contact.width,this.contact.height);
-      this.uniforms.pixel.value.set(1/w,1/h);
-      this.pyramid.forEach((rt,i)=>rt.setSize(Math.ceil(w/(4<<i)),Math.ceil(h/(4<<i))));
-      this.frame=0;
+      mipBias.value=Math.log2(scale);s.renderScale=scale;s.scene=[sw,sh];s.output=[w,h];
+      // Either size can change while the other rounds to the same number.
+      u.sharpness.value.set(falloff*(w/sw)**2,falloff*(h/sh)**2);
+      u.typical.value=typicalWeight(scale);
+      this.pattern=jitters(scale);
+      if(this.color.width===sw && this.color.height===sh && this.color.samples===samples)return;
+      if(this.color.samples!==samples){this.color.samples=samples;this.color.dispose();}
+      s.samples=samples;
+      this.color.setSize(sw,sh);
+      this.contact.setSize(Math.ceil(sw/2),Math.ceil(sh/2));
+      u.contactSize.value.set(this.contact.width,this.contact.height);
+      u.pixel.value.set(1/sw,1/sh);
     }
     warm(){
       if(!this.active)return;
@@ -412,7 +551,7 @@
       for(const rt of this.targets)rt.dispose();
       for(const m of [this.resolve,this.ambient,this.bloom,this.finish])m.dispose();
       this.quad.dispose();
-      this.active=false;this.targets=null;
+      this.active=false;this.targets=null;noisePhase.value=.5;mipBias.value=0;
     }
     draw(material,target){
       this.mesh.material=material;
@@ -467,16 +606,20 @@
       const steady=!inMotion && !cut && this.eye.distanceToSquared(camera.position)<1e-10 &&
         Math.abs(this.look.dot(camera.quaternion))>.99999999;
       this.eye.copy(camera.position);this.look.copy(camera.quaternion);
-      this.steadyFrames=steady?Math.min((this.steadyFrames||0)+1,7):0;
+      // A view that comes to rest keeps a few frames' worth of trust in what
+      // it has, then averages until three whole patterns are in.
+      this.steadyFrames=steady?Math.min(this.steadyFrames?this.steadyFrames+1:Math.min(this.frame,6),this.settleFrames):0;
       if(cut){this.frame=0;s.cuts++;}
       s.passes=0;s.history=this.frame;
-      const index=this.frame%pattern.length,j=pattern[index];
+      const j=this.pattern[this.frame%this.pattern.length];
+      noisePhase.value=(.5+ ++this.tick*golden)%1;
       const oldX=p[8],oldY=p[9],prev=r.getRenderTarget(),clear=r.autoClear,auto=r.info.autoReset;
       const lastExposure=r.toneMappingExposure;
       u.lens.value.set(1/p[0],1/p[5],p[10]*.5-.5,p[14]*.5);
       world.rig.updateWorldMatrix(true,false);
       this.chassis.value.copy(world.rig.matrixWorld).invert();
-      p[8]=oldX-2*j.x/this.size.x;p[9]=oldY-2*j.y/this.size.y;
+      u.jitter.value.copy(j);
+      p[8]=oldX-2*j.x/this.color.width;p[9]=oldY-2*j.y/this.color.height;
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       try{
         try{
@@ -490,14 +633,14 @@
         this.motionMatrices(camera,world.car,cut);
         this.setLight(world,camera);
         r.info.autoReset=false;r.autoClear=false;
-        u.phase.value=index*.61803399;
-        u.hasContacts.value=q===2?1:0;s.contacts=q===2;
+        s.contacts=q===2 && this.allowContacts;u.hasContacts.value=s.contacts?1:0;
         if(s.contacts)this.draw(this.ambient,this.contact);
         const output=this.temporal[this.flip];
         u.history.value=this.temporal[1-this.flip].texture;
         u.reuse.value=cut?0:1;
-        // An unmoving showroom lens can converge all eight strata exactly.
-        u.stableWeight.value=this.steadyFrames/(1+this.steadyFrames);
+        // An unmoving showroom lens can converge the whole pattern exactly.
+        u.stable.value=this.steadyFrames>0?1:0;
+        u.age.value=this.steadyFrames||this.frame;
         this.draw(this.resolve,output);
         u.sharpFrame.value=output.texture;
         this.flip=1-this.flip;
@@ -518,7 +661,9 @@
           Math.min(.47,.0057/Math.max(dt,.001))*T.MathUtils.smoothstep(speed,4,18):0;
         s.shutter=u.shutter.value;
         u.radiusLimit.value=Math.min(25,this.size.y*(q===1?.012:.018));
-        u.detail.value=q===0?0:.23;
+        // Resampling the history in motion, and fewer scene pixels, both cost a
+        // little crispness. Return it at the end, outside the feedback loop.
+        u.detail.value=q===0?0:.23+1.1*(1-s.renderScale)+(inMotion?.12*T.MathUtils.smoothstep(speed,2,12):0);
         this.draw(this.finish,prev);
         this.frame++;
       }finally{
@@ -526,17 +671,20 @@
         r.setRenderTarget(prev);
       }
     }
-    budget(dt,scaledDown){
+    // Render scale goes first, then the contact pass, then with the canvas
+    // already small the bloom and shutter.
+    budget(dt,scaledDown,sceneDown=true){
       if(!this.active)return;
-      this.pressure=T.MathUtils.clamp(this.pressure+(dt>.027?dt:dt<.019?-dt*.32:0),0,3);
+      this.pressure=clamp(this.pressure+(dt>.027?dt:dt<.019?-dt*.32:0),0,3);
       const top=this.coarse?1:2;
       const quality=this.stats.quality;
-      if(this.pressure>1.3 && quality>0 && (quality===2 || scaledDown)){
+      if(this.pressure>1.3 && quality>0 && (quality===2?sceneDown:scaledDown)){
         this.stats.quality--;this.pressure=.75;
       }else if(this.pressure===0 && quality<top){
         this.stats.quality++;this.pressure=.85;
       }
     }
   }
+  Film.noisePhase=noisePhase;Film.mipBias=mipBias;
   window.TougeFilm=Film;
 })();

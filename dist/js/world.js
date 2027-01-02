@@ -443,7 +443,8 @@
       const options={powerPreference:'high-performance',alpha:false,stencil:false};
       const context=canvas?.getContext?.('webgl2',{...options,antialias:false})||null;
       this.renderer=new T.WebGLRenderer({...options,canvas,context,antialias:!context});
-      this.graphics=window.TougeGraphics?.resolve(window.TougeGraphicsSetting,this.renderer,window.matchMedia('(any-pointer: coarse)').matches||innerWidth<760);
+      const coarse=window.matchMedia('(any-pointer: coarse)').matches||innerWidth<760;
+      this.graphics=window.TougeGraphics?.resolve(window.TougeGraphicsSetting,this.renderer,coarse);
       this.surfaces=this.graphics?.modern?new TougeSurfaces(this.renderer,this.graphics):null;
       this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.04;
       this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
@@ -481,7 +482,7 @@
         });
       }
       this.surfaces?.watch(this.scene);
-      this.film=new TougeFilm(this.renderer,window.matchMedia('(any-pointer: coarse)').matches||innerWidth<760);
+      this.film=new TougeFilm(this.renderer,coarse);
       this.rig=new T.Group();this.rig.rotation.order='YXZ';this.scene.add(this.rig);
       this.parkedStation=NaN;this.parkedMap=null;this.probeCenter=new T.Vector3();
       this.vehicles=new Map();this.vehicleProbes={};
@@ -499,7 +500,7 @@
       // frame-budget controller can raise it after a sustained fast stretch.
       this.scale=this.touchMikuni?Math.min(1,window.devicePixelRatio||1):window.devicePixelRatio||1;
       this.slowTime=0;this.fastTime=0;
-      this.resize();
+      this.resize();this.film.configure(this.graphics);
       this.setCourse(activeCourse);
     }
     *mountVehicle(id,course){
@@ -669,6 +670,14 @@
       // layout. Register them before warming the grid's reflection and paint
       // programs so the first simulation tick uses the same shader variants.
       this.effects.exhaust.advance(0,night);
+    }
+    setGraphics(name){
+      window.TougeGraphicsSetting=name;
+      this.graphics=window.TougeGraphics?.resolve(name,this.renderer,this.graphics?.coarse);
+      if(!this.graphics)return;
+      this.slowTime=this.fastTime=0;
+      this.film.configure(this.graphics);
+      this.surfaces?.configure(this.graphics);this.visibility?.configure(this.graphics);
     }
     resize(){
       const w=window.innerWidth,h=window.innerHeight;this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
@@ -906,6 +915,8 @@
         steer:-(c.steerAngle??c.wheel*.44),rearSteer:-(c.rearSteer||0),brake,bodyRoll:this.bodyRoll,bodyPitch:this.bodyPitch,
         suspensionOffsets:this.legOffsets,reversing:c.gear<0});
       this.car.updateLightSpill(this.course.night,brake);
+      // The lamps can change while the view is parked. Shorten its long average.
+      if(brake!==this.lastBrake){this.film.steadyFrames=0;this.lastBrake=brake;}
       this.tailReflection.opacity=this.course.night?.017+.077*brake:.0038+.028*brake;
       this.viewSpeed=cut?speed:mix(this.viewSpeed,speed,1-Math.exp(-dt*3.9));
       const bonnet=!walkaround && this.cameraMode===2;
@@ -999,16 +1010,24 @@
         if(!this.stalled){this.stalled=true;return;}
         dt=.085;
       }else this.stalled=false;
-      this.film.budget(dt,this.scale<=this.minScale+.04);
+      // The temporal upsampler hides missing scene pixels far better than the
+      // canvas does. Spend those first and win them back last.
+      const film=this.film,fullRender=film.fullScale,minRender=film.active?Math.min(.55,fullRender):1;
+      const sceneDown=film.renderScale<=minRender+.01;
+      film.budget(dt,this.scale<=this.minScale+.04 && sceneDown,sceneDown);
       if(dt>.025){this.slowTime+=dt*clamp((dt-.020)/.013,.35,1.4);this.fastTime=0;}
       else {
         this.slowTime=Math.max(0,this.slowTime-dt*.60);
         this.fastTime=dt<.0195?Math.min(8,this.fastTime+dt):Math.max(0,this.fastTime-dt*2);
       }
-      if(this.slowTime>1.5 && this.scale>this.minScale+.01){
+      if(this.slowTime>1.5 && film.renderScale>minRender+.005){
+        film.renderScale=Math.max(minRender,film.renderScale*.88);this.slowTime=0;film.resize();
+      }else if(this.slowTime>1.5 && this.scale>this.minScale+.01){
         this.scale=Math.max(this.minScale,this.scale*.86);this.slowTime=0;this.resize();
       }else if(this.fastTime>=8 && this.scale<this.maxScale-.001){
         this.scale=Math.min(this.maxScale,this.scale*1.12);this.fastTime=0;this.resize();
+      }else if(this.fastTime>=8 && film.renderScale<fullRender-.001){
+        film.renderScale=Math.min(fullRender,film.renderScale*1.1);this.fastTime=0;film.resize();
       }
     }
   }

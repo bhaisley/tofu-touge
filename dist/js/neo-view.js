@@ -111,8 +111,8 @@
     render(world,car,dt,pad) {
       const x=pad?.axes[2]||0,y=pad?.axes[3]||0;
       if(Math.abs(x)>.16 || Math.abs(y)>.16)this.move(x*dt*2.2,-y*dt*.9);
-      // Settle one complete subpixel sequence, then let the garage sleep.
-      if(this.pending===2 && world.film?.active)this.toSettle=8;
+      // Settle the complete subpixel sequence, then let the garage sleep.
+      if(this.pending===2 && world.film?.active)this.toSettle=world.film.settleFrames;
       if(this.pending>0 || this.toSettle>0){
         world.render(dt,car,false,this.view);
         if(this.pending>0)this.pending--;
