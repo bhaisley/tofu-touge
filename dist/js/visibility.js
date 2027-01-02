@@ -161,6 +161,9 @@
         // Restrict sampling to the finished level while the next one is drawn.
         if(i){gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_BASE_LEVEL,i-1);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,i-1);}
         gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.pyramid,i);
+        // An incomplete target would answer "hidden" for everything.
+        if(!this.checked && gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Visibility: no float target');
+        this.checked=true;
         gl.uniform1i(u.level,0);gl.uniform1i(u.span,i?2:4);gl.uniform2i(u.last,from[0]-1,from[1]-1);
         gl.viewport(0,0,size[0],size[1]);gl.drawArrays(gl.TRIANGLES,0,3);
         from=size;
@@ -282,7 +285,7 @@
       this.stats={occluded:0,hidden:0,drawsSaved:0,trianglesSaved:0,latencyFrames:0,terrainTrianglesSaved:0};
       this.pace=[0,0,0,0];this.eye=new T.Vector3(NaN);this.place=new T.Vector3(NaN);this.offset=new T.Vector3();
       this.frustum=new T.Frustum();this.sunFrustum=new T.Frustum();this.sunCamera=new T.OrthographicCamera();
-      this.lodEye=new T.Vector3(Infinity);this.bias=0;
+      this.lodEye=new T.Vector3(Infinity);this.lodScale=0;this.bias=0;this.turn=0;
       this.worth=0;this.judged=0;this.asleep=0;
       this.lost=()=>{this.pass=null;this.forget();};
       renderer.domElement.addEventListener?.('webglcontextlost',this.lost);
@@ -485,10 +488,12 @@
     // An exact tile may only turn coarse where the change stays below half a pixel and the haze
     // has taken most of the contrast out of its vertex colours.
     chooseDetail(camera){
-      if(!this.tiles.length || this.lodEye.distanceToSquared(camera.position)<16 && this.lodDetail===this.detail)return;
-      this.lodEye.copy(camera.position);this.lodDetail=this.detail;
+      if(!this.tiles.length)return;
       const film=this.world.film,h=film?.size?.y||this.renderer.domElement.height||720;
       const perMetre=.5*h*camera.projectionMatrix.elements[5],allowed=.5*2**this.bias;
+      // A larger canvas or a longer lens enlarges the error of a parked view too.
+      if(this.lodEye.distanceToSquared(camera.position)<16 && this.lodDetail===this.detail && Math.abs(perMetre/this.lodScale-1)<.05)return;
+      this.lodEye.copy(camera.position);this.lodDetail=this.detail;this.lodScale=perMetre;
       const density=this.scene.fog?.density||0;
       let saved=0;
       for(const tile of this.tiles){
@@ -514,17 +519,23 @@
       if(cut)this.forget();
       // The car is an occluder that moves. Its drift across the view counts too.
       const place=this.offset.copy(this.world.rig?.position||camera.position).sub(camera.position);
-      const moved=this.eye.distanceTo(camera.position)+this.place.distanceTo(place);
-      this.eye.copy(camera.position);this.place.copy(place);
+      const turn=this.world.rig?.rotation.y||0;
+      const moved=this.moved(this,camera.position,place,turn);
+      this.eye.copy(camera.position);this.place.copy(place);this.turn=turn;
       this.pace[this.frame%this.pace.length]=Number.isFinite(moved) && !cut?moved:0;
       if(this.latest)this.hide(camera,this.latest);
       this.judge();
+    }
+    // Metres by which anything in the foreground may have shifted since a view.
+    // A turning car also swings its corners, 2.3 m from the middle.
+    moved(view,eye,place,turn){
+      return view.eye.distanceTo(eye)+view.place.distanceTo(place)+4.6*Math.abs(Math.sin((turn-view.turn)/2));
     }
     hide(camera,view){
       const s=this.stats,place=this.place;
       // The answers hold for the distance they were asked about, and not for
       // long: another car may leave even if this camera stands still.
-      if(this.frame-view.frame>this.stats.latencyFrames+8 || view.eye.distanceTo(camera.position)+view.place.distanceTo(place)>view.travel){s.occluded=0;return;}
+      if(this.frame-view.frame>this.stats.latencyFrames+8 || this.moved(view,camera.position,place,this.turn)>view.travel){s.occluded=0;return;}
       camera.updateMatrixWorld();
       const open=this.openEdges(camera,view);
       this.frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -566,10 +577,12 @@
           // Cover the recent pace over the reply, its use and some braking room.
           const travel=Math.min(4,.12+Math.max(...this.pace)*(Math.max(1,this.stats.latencyFrames)+2)*1.2);
           pass.draw(depth,{frame:this.frame,epoch:this.epoch,travel,near:camera.near,
-            eye:camera.position.clone(),place:this.place.clone(),
+            eye:camera.position.clone(),place:this.place.clone(),turn:this.turn,
             inverse:camera.matrixWorldInverse.clone(),projection:camera.projectionMatrix.clone()},slot);
         }
       }catch(error){
+        // A context that is lost halfway through fails to link, and may return.
+        if(gl.isContextLost()){this.pass=null;this.forget();return;}
         console.warn(error.message);this.supported=this.active=false;this.pass?.dispose();this.pass=null;this.forget();
       }finally{this.renderer.resetState();}
     }
