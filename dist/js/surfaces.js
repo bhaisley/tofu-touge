@@ -412,7 +412,7 @@
       const v=value=>({value});
       this.uniforms={pageTable:v(placeholder('Texture')),pageColor:v(placeholder('Texture')),pageDetail:v(placeholder('Texture')),
         tailColor:v(placeholder('DataArrayTexture')),tailDetail:v(placeholder('DataArrayTexture')),reliefMap:v(placeholder('DataArrayTexture')),
-        surfAtlas:v(new T.Vector4(SLOT,8,0,1)),surfMarch:v(new T.Vector4()),surfPhase:v(.5)};
+        surfAtlas:v(new T.Vector4(SLOT,8,0,1)),surfMarch:v(new T.Vector4()),surfPhase:TougeFilm.noisePhase};
       for(const[name,u]of Object.entries(this.uniforms))if(u.value.isTexture)u.value.name='Surface '+name;
       this.table=new Uint8Array(128*64*layers.length*4);
       for(let i=0;i<this.table.length;i+=4)this.table[i+2]=255;
@@ -455,7 +455,7 @@
     configure(profile){
       this.profile=profile;const gl=this.gl,u=this.uniforms,side=profile.atlas;
       u.surfMarch.value.set(profile.reliefSteps,profile.shadowSteps,profile.procedural,side?1:0);
-      u.surfAtlas.value.y=Math.max(1,profile.anisotropy);u.surfAtlas.value.z=this.baseBias=profile.lodBias;
+      u.surfAtlas.value.y=Math.max(1,profile.anisotropy);u.this.baseBias=profile.lodBias;this.pressure=0;this.aim();
       if(this.side===side)return;
       this.side=side;this.slots=[];this.pages=new Map();this.owner.forEach(m=>m.clear());
       for(let i=0;i<this.table.length;i+=4)this.table[i+2]=255;
@@ -590,7 +590,9 @@
     watch(root){
       this.feedback?.dispose();
       const scene=new T.Scene(),materials={},watched=[];
-      for(const [kind,k] of Object.entries(kinds))materials[kind]=new T.ShaderMaterial({
+      // Three keeps one program per material, so batched and plain meshes get
+      // a copy each instead of looking it up again at every switch.
+      for(const [kind,k] of Object.entries(kinds))for(const batched of ['',' batched'])materials[kind+batched]=new T.ShaderMaterial({
         name:'Visibility feedback: '+kind,glslVersion:T.GLSL3,side:T.DoubleSide,uniforms:{...this.uniforms,surfAtlas:{value:new T.Vector4()},surfPhase:{value:0},objectId:{value:0},uvMetres:{value:1}},
         vertexShader:k.vertex+'void main(){vec3 transformed=position;'+k.place+'gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader:`precision highp int;${library}${k.varyings}${k.select}
@@ -606,10 +608,13 @@
       });
       root.traverse(mesh=>{
         const kind=mesh.isMesh&&mesh.material.userData?.surface;if(!kind)return;
-        const proxy=new T.Mesh(mesh.geometry,materials[kind]);proxy.matrixAutoUpdate=false;proxy.matrixWorldAutoUpdate=false;
+        const proxy=new T.Mesh(mesh.geometry,materials[kind+(mesh.sections?' batched':'')]);proxy.matrixAutoUpdate=false;proxy.matrixWorldAutoUpdate=false;
         proxy.matrixWorld=mesh.matrixWorld;watched.push({mesh,proxy});
         const id=1+(watched.length-1)%255,metres=mesh.material.userData.uvMetres||1;
-        proxy.onBeforeRender=(r,s,c,g,m)=>{m.uniforms.objectId.value=id;m.uniforms.uvMetres.value=metres;m.uniformsNeedUpdate=true;};
+        // A batch draws only the sections this camera can see.
+        if(mesh.sections)Object.assign(proxy,{isBatchedMesh:true,boundingSphere:mesh.boundingSphere,_matricesTexture:mesh._matricesTexture,
+          _multiDrawStarts:mesh._multiDrawStarts,_multiDrawCounts:mesh._multiDrawCounts});
+        proxy.onBeforeRender=(r,s,c,g,m)=>{if(mesh.sections){mesh.select(c);proxy._multiDrawCount=mesh._multiDrawCount;}m.uniforms.objectId.value=id;m.uniforms.uvMetres.value=metres;m.uniformsNeedUpdate=true;};
         scene.add(proxy);
       });
       this.watched=watched;
@@ -650,14 +655,16 @@
       gl.deleteBuffer(job.buffer);
       const counts=new Map(),seen=this.seen;let last=-1,tally=0;
       const add=()=>{if(last>=0)counts.set(last,(counts.get(last)||0)+tally);};
-      this.visibleObjects=this.visibleObjects||new Uint32Array(256);
+      const met=new Uint8Array(256);
       for(let i=0;i<seen.length;i+=4){
-        const a=seen[i];if(seen[i+3])this.visibleObjects[seen[i+3]]=this.frame+1;
+        const a=seen[i];met[seen[i+3]]=1;
         if(a<128)continue;
         const k=(a>>2&31)<<15|(a&3)<<12|seen[i+2]<<6|seen[i+1];
         if(k===last)tally++;else{add();last=k;tally=1;}
       }
       add();
+      // An object that won this depth test is no candidate for occlusion.
+      if(this.onSeen)this.watched.forEach(({mesh},i)=>{if(met[1+i%255]&&!mesh.sections)this.onSeen(mesh);});
       const missing=[],wants=new Map();let used=0;
       for(const [key,count] of counts){
         const layer=key>>15,slot=this.owner[layer].get(key);
@@ -674,8 +681,10 @@
       // rather than evicting pages that are still on screen.
       const wanted=used+missing.length,room=this.slots.length;
       this.pressure=wanted>room*.94?Math.min(2,this.pressure+.25):wanted<room*.6?Math.max(0,this.pressure-.125):this.pressure;
-      this.uniforms.surfAtlas.value.z=this.baseBias+this.pressure;
     }
+    // Choose mips for the displayed picture: the resolve rebuilds its detail
+    // from fewer scene pixels, so their own footprint would ask for too little.
+    aim(){this.uniforms.surfAtlas.value.z=this.baseBias+this.pressure+TougeFilm.mipBias.value;}
     transcode(limit){
       if(!this.pending.length)return;
       const gl=this.gl,start=performance.now();let bound=false;
@@ -711,7 +720,9 @@
       if(!this.side||!this.feedback||!this.tailsLoaded)return;
       const target=this.renderer.getRenderTarget();
       if(this.dirty.size){this.flushTable();this.renderer.resetState();}
-      this.collect();this.transcode(this.profile.pages);
+      const decoded=this.stats.decoded;
+      this.collect();this.aim();this.transcode(this.profile.pages);
+      this.refreshed=this.stats.decoded!==decoded;
       this.renderer.setRenderTarget(target);
       if(this.inFlight.length<2&&this.frame%this.profile.feedback===0){
         camera.updateMatrixWorld();this.requestPages(camera,width,height);
@@ -721,6 +732,8 @@
     simple(draw){
       const m=this.uniforms.surfMarch.value,w=m.w;m.w=0;try{return draw();}finally{m.w=w;}
     }
+    // Work that a parked view should still wait for.
+    get busy(){return !!this.side&&!!(this.streaming||this.wanted.size||this.pending.length||this.stats.missing);}
     settled(){
       return !this.side||(!this.streaming&&!this.wanted.size&&this.stats.feedbackPasses>Math.max(24,this.arrived+4)&&!this.stats.missing&&!this.pending.length);
     }

@@ -113,6 +113,8 @@
       if(Math.abs(x)>.16 || Math.abs(y)>.16)this.move(x*dt*2.2,-y*dt*.9);
       // Settle the complete subpixel sequence, then let the garage sleep.
       if(this.pending===2 && world.film?.active)this.toSettle=world.film.settleFrames;
+      // Ground pages may still be on their way to the new view.
+      if(world.surfaces?.busy)this.toSettle=Math.max(this.toSettle||0,world.film.settleFrames);
       if(this.pending>0 || this.toSettle>0){
         world.render(dt,car,false,this.view);
         if(this.pending>0)this.pending--;

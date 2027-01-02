@@ -6,9 +6,9 @@
   // atlas: resident virtual-texture pages per side; reliefSteps/shadowSteps: height-field march per pixel
   // feedback: frames between visibility-feedback passes; pages: neural pages decoded per frame
   const tiers={
-    low:{renderScale:.67,atlas:0,pages:0,feedback:0,reliefSteps:0,shadowSteps:0,procedural:0,anisotropy:4,msaa:0,contacts:0,occlusion:true,lodBias:1},
-    medium:{renderScale:.75,atlas:12,pages:2,feedback:4,reliefSteps:6,shadowSteps:3,procedural:1,anisotropy:4,msaa:0,contacts:1,occlusion:true,lodBias:.5},
-    high:{renderScale:.85,atlas:16,pages:4,feedback:3,reliefSteps:10,shadowSteps:5,procedural:1,anisotropy:8,msaa:0,contacts:1,occlusion:true,lodBias:0},
+    low:{renderScale:.75,atlas:0,pages:0,feedback:0,reliefSteps:0,shadowSteps:0,procedural:0,anisotropy:4,msaa:0,contacts:0,occlusion:true,lodBias:1},
+    medium:{renderScale:.8,atlas:12,pages:2,feedback:4,reliefSteps:6,shadowSteps:3,procedural:1,anisotropy:4,msaa:0,contacts:1,occlusion:true,lodBias:.5},
+    high:{renderScale:.9,atlas:16,pages:4,feedback:3,reliefSteps:10,shadowSteps:5,procedural:1,anisotropy:8,msaa:0,contacts:1,occlusion:true,lodBias:0},
     ultra:{renderScale:1,atlas:22,pages:6,feedback:2,reliefSteps:16,shadowSteps:8,procedural:1,anisotropy:8,msaa:2,contacts:1,occlusion:true,lodBias:-.5}
   };
   const names=Object.keys(tiers);

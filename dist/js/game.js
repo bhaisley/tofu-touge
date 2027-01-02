@@ -52,7 +52,7 @@
   const qualityLabel=()=>{const g=world?.graphics,name=window.TougeGraphicsSetting;return name==='auto'&&g?'Auto · '+qualityNames[g.name]:qualityNames[name];};
   function nextQuality(){
     const names=Object.keys(qualityNames),name=names[(names.indexOf(window.TougeGraphicsSetting)+1)%names.length];
-    window.TougeGraphicsSetting=settings.graphics=name;write(settingsKey,settings);world?.setGraphics?.(name);
+    window.TougeGraphicsSetting=settings.graphics=name;write(settingsKey,settings);world?.setGraphics(name);walkaround.pending=2;
     setText('graphics-setting',qualityLabel());
   }
   const vehicles={

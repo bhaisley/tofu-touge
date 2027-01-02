@@ -41,10 +41,11 @@
   }
   // Keep one set of vertices, normals and canopy tints across the survey.
   // Each camera (including the sun and the wet road) can reject whole tiles.
-  function* addMikuniTerrainTiles(scene,grid,material,nx,nz){
+  function* addTerrainTiles(scene,grid,material,nx,nz,name){
     const side=48,stride=nx+1,positions=grid.attributes.position;
     const source=grid.index.array,ordered=new source.constructor(source.length);
     const index=new T.BufferAttribute(ordered,1),point=new T.Vector3();
+    const tiles=[];
     let offset=0;
     for(let z=0;z<nz;z+=side){
       for(let x=0;x<nx;x+=side){
@@ -61,10 +62,13 @@
         tile.setIndex(index);tile.setDrawRange(start,offset-start);
         tile.boundingBox=bounds;tile.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
         const mesh=new T.Mesh(tile,material);
-        mesh.name='Mikuni mountainside';mesh.receiveShadow=true;mesh.castShadow=true;scene.add(mesh);
+        mesh.name=name;mesh.receiveShadow=true;mesh.castShadow=true;scene.add(mesh);
+        // TougeVisibility derives the distant versions from the grid position.
+        mesh.userData.tile={x,z,endX,endZ,stride};tiles.push(mesh);
       }
       yield;
     }
+    return tiles;
   }
   function* addTerrain(scene,course,groundAt,sky,surfaces){
     const b=course.bounds,step=7,margin=260,x0=b.minX-margin,z0=b.minZ-margin;
@@ -99,18 +103,14 @@
       TougeLighting.detailTerrainMaterial(bankMaterial,sky);
       TougeLighting.detailTerrainMaterial(material,sky);
     }
-    if(fuji)yield* addMikuniTerrainTiles(scene,geo,material,nx,nz);
-    else{
-      const m=new T.Mesh(geo,material);
-      m.name='Cedar forest floor';m.receiveShadow=true;m.castShadow=true;scene.add(m);
-    }
+    const tiles=yield* addTerrainTiles(scene,geo,material,nx,nz,fuji?'Mikuni mountainside':'Cedar forest floor');
     function drawnHeight(x,z){
       const u=clamp((x-x0)/step,0,nx-.00001),v=clamp((z-z0)/step,0,nz-.00001);
       const i=Math.floor(u),j=Math.floor(v),a=j*(nx+1)+i,dx=u-i,dz=v-j,ys=geo.attributes.position;
       const h0=ys.getY(a),h1=ys.getY(a+1),h2=ys.getY(a+nx+1),h3=ys.getY(a+nx+2);
       return dx+dz<=1?h0+(h1-h0)*dx+(h2-h0)*dz:h3+(h2-h3)*(1-dx)+(h1-h3)*(1-dz);
     }
-    return {geometry:geo,map:material.map,colors:geo.attributes.color,cover:geo.attributes.grassCover,x0,z0,step,nx,nz,drawnHeight,bankMaterial};
+    return {tiles,geometry:geo,map:material.map,colors:geo.attributes.color,cover:geo.attributes.grassCover,x0,z0,step,nx,nz,drawnHeight,bankMaterial};
   }
   // Contact patches use the very triangles shown by the renderer. The road
   // crown, bank and shoulder lip differ from a plane at the vehicle's centre.
@@ -428,7 +428,7 @@
       // A new mountain owns a fresh canvas. Release the old context and all
       // its targets; a genuinely lost context on the live canvas can recover.
       const renderer=this.renderer;
-      this.film?.dispose();this.surfaces?.dispose();this.sky?.userData.release?.();
+      this.visibility?.dispose();this.film?.dispose();this.surfaces?.dispose();this.sky?.userData.release?.();
       this.parkedMap?.dispose();this.wetRoad?.target.dispose();this.rearView?.dispose();
       // Drop renderer-owned listeners from shared textures. Their decoded
       // images remain in the CPU cache, ready to upload for the next pass.
@@ -481,8 +481,11 @@
           if(object!==this.sky && (object.isMesh || object.isGroup))object.matrixAutoUpdate=false;
         });
       }
-      this.surfaces?.watch(this.scene);
       this.film=new TougeFilm(this.renderer,coarse);
+      this.visibility=new TougeVisibility(this);
+      yield* this.visibility.prepare(forestFloor.tiles);
+      // After batching, so that page requests use the same multi-draw sections.
+      if(this.surfaces){this.surfaces.watch(this.scene);this.surfaces.onSeen=mesh=>this.visibility.seen(mesh);}
       this.rig=new T.Group();this.rig.rotation.order='YXZ';this.scene.add(this.rig);
       this.parkedStation=NaN;this.parkedMap=null;this.probeCenter=new T.Vector3();
       this.vehicles=new Map();this.vehicleProbes={};
@@ -500,7 +503,7 @@
       // frame-budget controller can raise it after a sustained fast stretch.
       this.scale=this.touchMikuni?Math.min(1,window.devicePixelRatio||1):window.devicePixelRatio||1;
       this.slowTime=0;this.fastTime=0;
-      this.resize();this.film.configure(this.graphics);
+      this.resize();this.film.configure(this.graphics);this.visibility.configure(this.graphics);
       this.setCourse(activeCourse);
     }
     *mountVehicle(id,course){
@@ -976,6 +979,7 @@
       }
       this.carLighting.update(this.course.physicalStation(c.contact.s));
       this.forest?.userData.update?.(this.camera.position);
+      this.visibility?.update(this.camera);
       const mirrorDrawn=this.roadside?.userData.updateView?.(this.renderer,this.camera,this.elapsed,this.rig.position);
       if(walkaround && this.sky.material.uniforms.ready.value && (Number.isNaN(this.parkedStation)||Math.abs(this.parkedStation-c.contact.s)>3)){
         this.parkedMap?.dispose();
@@ -989,8 +993,9 @@
       const rearDrawn=this.surfaces?this.surfaces.simple(mirrors):mirrors();
       this.wetRoad.update(this.renderer,this.scene,this.camera,c,this.sky,dt,viewCut,this.scale,mirrorDrawn || rearDrawn);
       if(this.surfaces){
-        this.surfaces.uniforms.surfPhase.value=this.film.noisePhase?.value??(this.film.frame*.61803399)%1;
         this.surfaces.update(this.camera,this.film.color.width,this.film.color.height);
+        // New pages must not fade in at the slow pace of a parked average.
+        if(this.surfaces.refreshed)this.film.steadyFrames=0;
       }
       const shadow=this.renderer.shadowMap,auto=shadow.autoUpdate;
       if(!newShadow)shadow.autoUpdate=false;
