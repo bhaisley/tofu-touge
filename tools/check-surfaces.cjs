@@ -100,7 +100,7 @@ async function inspect(){
     await page.waitForFunction(()=>document.body.dataset.state==='viewcar',null,{timeout:90000});await page.click('#car-back');
     const {report,pages,tiers,streamMs}=await page.evaluate(inspect);
     const toSrgb=v=>{v/=255;return 255*(v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055);};
-    let worst=0,total=0,count=0;
+    let worst=0,total=0,count=0,shifted=0;const ranges=Array.from({length:8},()=>[255,0]);
     for(const p of pages){
       const codec=decoder(path.join(root,'assets/surfaces',p.layer+'.ntc'));
       // Page corners and borders included: those texels wrap around the tile.
@@ -108,12 +108,17 @@ async function inspect(){
         const want=codec.texel(p.mip,p.x*128-4+i,p.y*128-4+j),o=4*(j*136+i),c=p.color,e=p.detail;
         // The atlas colour attachment is sRGB, and read-back returns the encoded bytes.
         const got=[c[o],c[o+1],c[o+2],e[o],e[o+1],e[o+2],e[o+3],c[o+3]];
-        got.forEach((v,k)=>{const error=Math.abs(v-want[k]);worst=Math.max(worst,error);total+=error;count++;});
+        // Controls: the page must hold a picture, and the same texel one step away must not match.
+        const other=codec.texel(p.mip,p.x*128-4+i+3,p.y*128-4+j+2);
+        got.forEach((v,k)=>{ranges[k][0]=Math.min(ranges[k][0],v);ranges[k][1]=Math.max(ranges[k][1],v);shifted+=Math.abs(v-other[k]);
+          assert(Number.isFinite(v)&&Number.isFinite(want[k]));const error=Math.abs(v-want[k]);worst=Math.max(worst,error);total+=error;count++;});
       }
     }
     assert(pages.length>=1&&worst<=3,`GPU and reference decoders differ by ${worst}/255`);
+    assert(ranges.every(([lo,hi])=>hi-lo>20),'Decoded pages look blank: '+JSON.stringify(ranges));
+    assert(shifted/count>3*(total/count)+1,'The comparison cannot tell neighbouring texels apart');
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({pages:pages.map(p=>p.layer+'/'+p.mip),meanError:+(total/count).toFixed(3),worst,streamMs,tiers,report}));
+    console.log(JSON.stringify({pages:pages.map(p=>p.layer+'/'+p.mip),meanError:+(total/count).toFixed(3),worst,neighbourError:+(shifted/count).toFixed(2),ranges,streamMs,tiers,report}));
     console.log('Neural pages, page table, feedback, tiers and memory pressure passed.');
   }finally{await browser.close();server?.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
