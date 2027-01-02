@@ -1,11 +1,14 @@
 // Measure any build of the game under identical, scripted conditions.
 //   node tools/benchmark.cjs <dist folder | http URL> --out DIR [--shots] [--time] [--label NAME]
 //     [--stages downhill,uphill,fuji-downhill,fuji-uphill] [--views chase,road,...] [--size 1280x720]
-//     [--frames 30] [--tier low|medium|high|ultra] [--chrome-args "..."] [--headed]
+//     [--frames 30] [--tier low|medium|high|ultra] [--render-scale 1] [--chrome-args "..."] [--headed]
 // The script only calls World/Drive methods that exist in every release, so an
 // older checkout can be measured with the same file. Frame times include a
 // one-pixel read-back, which waits for the GPU to finish each frame. The report
-// names the WebGL renderer: numbers from a software rasterizer say how two
+// names the WebGL renderer, the quality setting and the scene resolution. Each build
+// runs at its own preset; --render-scale 1 makes the scene pixels equal. A 1% low
+// or 99th percentile needs --frames 200 or more, below that it is the worst frame.
+// About the renderer: numbers from a software rasterizer say how two
 // builds compare, and nothing about the speed of a real graphics card.
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
@@ -71,7 +74,8 @@ function instrument(){
       const inst=n.includes('Instanced'),count=r[r.length-1];c.calls++;for(let i=0;i<count;i++){const k=inst?r[0][r[1]+i]:1;c.vertices+=cs[co+i]*k;c.triangles+=cs[co+i]/3*k;}
       return o(m,cs,co,t,os,oo,...r);};}}});
 }
-async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
+async function drive({stage,viewList,stations,views,frames,shots,time,warm,renderScale}){
+  if(renderScale && testWorld.film.fullScale){testWorld.film.renderScale=testWorld.film.fullScale=renderScale;testWorld.film.resize();}
   const w=testWorld,d=testDrive,r=w.renderer,gl=r.getContext(),T=THREE,px=new Uint8Array(4);
   const fence=()=>gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
   const raf=()=>new Promise(f=>requestAnimationFrame(f));
@@ -113,10 +117,10 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
         const c0=__draws.calls,t0=__draws.triangles,a=performance.now();step(i);const b=performance.now();fence();const e=performance.now();
         ms.push(e-a);js.push(b-a);calls+=__draws.calls-c0;tris+=__draws.triangles-t0;await raf();
       }
-      const q=(a,f)=>{const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(f*s.length))];};
-      const mean=ms.reduce((a,b)=>a+b,0)/ms.length,worst=[...ms].sort((a,b)=>b-a).slice(0,Math.max(1,Math.round(ms.length*.01)));
-      out.views[name]={frames,fps:+(1000/mean).toFixed(3),low1:+(1000*worst.length/worst.reduce((a,b)=>a+b,0)).toFixed(3),
-        meanMs:+mean.toFixed(1),medianMs:+q(ms,.5).toFixed(1),p95Ms:+q(ms,.95).toFixed(1),p99Ms:+q(ms,.99).toFixed(1),
+      const q=(a,f)=>{const s=[...a].sort((x,y)=>x-y);return s[Math.max(0,Math.ceil(f*s.length)-1)];};
+      const mean=ms.reduce((a,b)=>a+b,0)/ms.length,worst=[...ms].sort((a,b)=>b-a).slice(0,Math.ceil(ms.length/100));
+      out.views[name]={frames,fps:+(1000/mean).toFixed(3),low1:frames<200?null:+(1000*worst.length/worst.reduce((a,b)=>a+b,0)).toFixed(3),worstMs:+Math.max(...ms).toFixed(1),
+        meanMs:+mean.toFixed(1),medianMs:+q(ms,.5).toFixed(1),p95Ms:+q(ms,.95).toFixed(1),p99Ms:frames<200?null:+q(ms,.99).toFixed(1),
         cpuSubmitMs:+q(js,.5).toFixed(1),drawCalls:Math.round(calls/frames),triangles:Math.round(tris/frames)};
     }
     if(rig){const base=w.camera.__base;rig=null;w.camera.updateProjectionMatrix=base;w.camera.fov=fov;base.call(w.camera);}
@@ -127,7 +131,9 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
   out.gpuMiB={sampledTextures:+((sum(__gpu.textures)-rt-rbo)/2**20).toFixed(1),renderTargets:+((rt+rbo)/2**20).toFixed(1),geometry:+(sum(__gpu.buffers)/2**20).toFixed(1)};
   out.gpuMiB.total=+(out.gpuMiB.sampledTextures+out.gpuMiB.renderTargets+out.gpuMiB.geometry).toFixed(1);
   out.heapMiB=performance.memory?+(performance.memory.usedJSHeapSize/2**20).toFixed(1):null;
-  out.programs=r.info.programs.length;out.scale=w.scale;out.resolution=[gl.drawingBufferWidth,gl.drawingBufferHeight];out.glError=gl.getError();
+  out.programs=r.info.programs.length;out.scale=w.scale;out.resolution=[gl.drawingBufferWidth,gl.drawingBufferHeight];
+  const f=w.film;out.graphics=w.graphics?.name||null;out.renderScale=f?.renderScale??1;out.scene=f?.color?[f.color.width,f.color.height]:out.resolution;
+  out.samples=f?.color?.samples||0;out.filmQuality=f?.stats?.quality??null;out.glError=gl.getError();
   out.surfaces=w.surfaces?.report?.()||null;out.visibility=w.visibility?.report?.()||null;
   const ext=gl.getExtension('WEBGL_debug_renderer_info');out.renderer=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
   return out;
@@ -162,7 +168,7 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
       const loadMs=Date.now()-t0;const loaded=bytes,loadedRequests=requests;
       await page.keyboard.press('p');await page.waitForFunction(()=>document.body.dataset.state==='paused');
       const result=await page.evaluate(drive,{stage,viewList:opt('--views','chase').split(','),stations,views,
-        frames:Number(opt('--frames',30)),shots:has('--shots'),time:has('--time'),warm:Number(opt('--warm',16))});
+        frames:Number(opt('--frames',30)),shots:has('--shots'),time:has('--time'),warm:Number(opt('--warm',16)),renderScale:Number(opt('--render-scale',0))});
       Object.assign(result,{loadMs,requestsAtStart:loadedRequests,MiBAtStart:+(loaded/2**20).toFixed(2),MiBTotal:+(bytes/2**20).toFixed(2),errors});
       report.push(result);console.log(JSON.stringify(result));
       if(errors.length)process.exitCode=1;

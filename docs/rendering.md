@@ -73,12 +73,14 @@ The fine grain of 8K asphalt resembles noise and compresses worst. Its second mi
 
 Choose **Pause → Graphics**, or add `?graphics=low`, `medium`, `high` or `ultra` to the address. Auto uses high on desktop and medium on touch devices. The same table in `dist/js/graphics.js` feeds every renderer module.
 
-| Setting | Render scale | Page atlas | Relief steps | Shadow steps | Contact shadows | Edge samples |
+| Setting | Render scale | Page atlas | Relief steps | Shadow steps | Contact shadows (desktop) | Edge samples (desktop) |
 | --- | --- | --- | --- | --- | --- | --- |
 | Low | 0.75 | none, resident 512-texel scans | 0 | 0 | off | 1 |
 | Medium | 0.80 | 20 MiB | 6 | 3 | on | 1 |
 | High | 0.90 | 36 MiB | 10 | 5 | on | 1 |
 | Ultra | 1.00 | 68 MiB | 16 | 8 | on | 2 where supported |
+
+Touch devices, and windows narrower than 760 px at load, skip contact shadows and edge samples at every setting.
 
 ### What the GPU never has to draw
 
@@ -100,7 +102,7 @@ SuperCollider renders 53 local PCM assets, including six engine layers per car. 
 
 Touch devices start with temporal reconstruction and a lighter pass that keeps the baked and road-contact shadows. If frame intervals stay high, the game first reduces the render scale, down to 0.55. It then drops the contact pass, the output resolution and finally bloom and the shutter. It restores quality gradually as timing recovers. The main buffer is capped at 4.2 megapixels on desktop and 1.85 megapixels on touch. WebGL 1 and devices without renderable floating-point buffers present directly with simpler lighting. WebGL 2 devices with fewer than sixteen fragment samplers keep the full render scale and the contact pass unless the player selects the low setting. The scene still runs without filtered HDR environment maps when half-float targets are unavailable.
 
-The following measurements come from local Chrome on an Apple M5 Max using Metal. Each test moved the NEO86 at 80 km/h for 182 sampled frames in a 1,920 × 1,080 drawing buffer. The figures describe these sections after loading. They are not whole-course guarantees.
+The following measurements were made on v0.8.0, before the scanned ground, temporal upsampling and occlusion culling. They come from local Chrome on an Apple M5 Max using Metal. Each test moved the NEO86 at 80 km/h for 182 sampled frames in a 1,920 × 1,080 drawing buffer. The figures describe these sections after loading. They are not whole-course guarantees.
 
 | Stage | Median frame interval | 95th percentile | Median GPU time |
 | --- | --- | --- | --- |
@@ -109,11 +111,11 @@ The following measurements come from local Chrome on an Apple M5 Max using Metal
 | Mikuni afternoon | 16.7 ms | 17.6 ms | 5.14 ms |
 | Mikuni blue hour | 16.6 ms | 17.6 ms | 4.82 ms |
 
-The packaged game’s Mikuni stress test repeated one six-second switchback with a tire plume and the headlights on. After one warm-up and three measured passes, both the desktop and touch-emulated runs returned 1,078 measured frame intervals, a 16.8 ms 99th percentile and no intervals over 33.3 ms. The touch run used a 1,180 × 820 CSS viewport at 2× on the same Mac. The renderer grew the drawing buffer from 1,180 × 820 to 1,480 × 1,028 as it measured spare frame time.
+In v0.8.0 the packaged game’s Mikuni stress test repeated one six-second switchback with a tire plume and the headlights on. After one warm-up and three measured passes, both the desktop and touch-emulated runs returned 1,078 measured frame intervals, a 16.8 ms 99th percentile and no intervals over 33.3 ms. The touch run used a 1,180 × 820 CSS viewport at 2× on the same Mac. The renderer grew the drawing buffer from 1,180 × 820 to 1,480 × 1,028 as it measured spare frame time.
 
-The offline build also passed a separate macOS WebKit check in a native WKWebView. All four stages rendered with temporal filtering, motion blur and contact shadows. Framebuffer tests checked the moving image and plate decals, and the captured frames were visually reviewed. This check covers browser compatibility on the Mac.
+The v0.8.0 offline build also passed a separate macOS WebKit check in a native WKWebView. All four stages rendered with temporal filtering, motion blur and contact shadows. Framebuffer tests checked the moving image and plate decals, and the captured frames were visually reviewed. This check covers browser compatibility on the Mac.
 
-The same scenes on the earlier build also presented at about 60 Hz. The new lighting uses more GPU time, particularly on Mikuni in the afternoon. Test physical phones and tablets with the built-in **Mikuni benchmark**. A touch viewport on a desktop GPU only exercises the alternative rendering path.
+The same scenes on the build before v0.8.0 also presented at about 60 Hz. The new lighting uses more GPU time, particularly on Mikuni in the afternoon. Test physical phones and tablets with the built-in **Mikuni benchmark**. A touch viewport on a desktop GPU only exercises the alternative rendering path.
 
 ## Rebuilding and verification
 
@@ -155,7 +157,7 @@ The lighting sources are [Poly Haven’s CC0 panoramas](https://polyhaven.com/li
 
 The ground scans are listed in `tools/surfaces/fetch.py`. To rebuild them, install PyTorch, NumPy and Pillow, then run `fetch.py`, `prepare.py`, `train.py` and `tails.py` in that folder. Training one scan takes several minutes on four CPU cores. `node tools/check-surfaces.cjs` decodes pages with an independent implementation and compares them with the GPU.
 
-`node tools/benchmark.cjs dist --out results --shots --time` photographs fixed views and times a scripted drive. It works on any release, so two builds can be measured under the same conditions.
+`node tools/benchmark.cjs dist --out results --shots --time` photographs fixed views and times a scripted drive. It works on any release, so two builds can be measured with the same views and motion. Each build runs at its own preset; add `--render-scale 1` for equal scene pixels.
 
 Run `node tools/bake-finishes.cjs` to rebuild the packed surface details. After changing a car’s geometry, use `node tools/bake-car-occlusion.cjs http://127.0.0.1:8477/ dist/assets/art/ae86-occlusion.webp ae86` with the relevant output and vehicle ID. After changing lighting or scenery, serve the updated game and rebuild the route reflections.
 

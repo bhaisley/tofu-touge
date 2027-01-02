@@ -88,7 +88,7 @@
             if(aged>.01){
               crack=crackLine(warp,.47,.0052,away);float branch=crackLine(warp+17.,1.31,.0032,also)*smoothstep(.45,.7,noiseD(roadMetres*.7).x);
               away=branch>crack?also:away;crack=max(crack,branch)*aged*(1.-smoothstep(.016,.03,sMetre));
-              scan.slope+=away*crack*.5;stoneHeight*=1.-.8*crack;sCavity*=1.-.6*crack;
+              scan.slope-=away*crack*.5;stoneHeight*=1.-.8*crack;sCavity*=1.-.6*crack;
             }
           }
         }

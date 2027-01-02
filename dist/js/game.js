@@ -522,7 +522,7 @@
       attempt=activity==='hairpin'?hairpin.startRun(drive):null;
       if(attempt)practiceCount++;
       cup=activity==='cup'?new WaterCup():null;
-      profile=activity==='benchmark'?{pass:0,frames:[],smokeFrames:0,start:0,skip:true}:null;
+      profile=activity==='benchmark'?{pass:0,frames:[],smokeFrames:0,start:0,skip:true,graphics:window.TougeGraphicsSetting,scales:0,minScale:1}:null;
       if(profile)benchmark.place(drive);
       tape=activity==='delivery'?new GhostTape():null;
       records=read(recordsKey());
@@ -538,7 +538,10 @@
     finally{if(loading===request)clearEntry();}
   }
   function resume(){
-    if(state!=='paused')return;closeDialog(false);clearInput();unlockAudio();stateTo(resumeTo);audio.setActive(true);prevTime=0;
+    if(state!=='paused')return;
+    // One result describes one quality setting.
+    if(profile && profile.graphics!==window.TougeGraphicsSetting){begin();return;}
+    closeDialog(false);clearInput();unlockAudio();stateTo(resumeTo);audio.setActive(true);prevTime=0;
     if(profile)profile.skip=true;
   }
   function camera(){
@@ -730,7 +733,7 @@
     const card=gl.getExtension('WEBGL_debug_renderer_info'),gpu=card?gl.getParameter(card.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
     const surface=world.surfaces?.report(),culling=world.visibility?.report?.();
     const report={gpu,userAgent:navigator.userAgent,graphics:world.graphics?.name,requested:window.TougeGraphicsSetting,
-      output:[gl.drawingBufferWidth,gl.drawingBufferHeight],renderScale:world.film.renderScale??1,...b,
+      output:[gl.drawingBufferWidth,gl.drawingBufferHeight],scene:world.film.stats?.scene,meanRenderScale:+(profile.scales/Math.max(1,b.frames)).toFixed(3),minRenderScale:+profile.minScale.toFixed(3),...b,
       texturePages:surface&&{resident:surface.resident,slots:surface.slots,atlasMiB:surface.atlasMiB,tailMiB:surface.tailMiB,latentRamMiB:surface.latentRamMiB,uncompressedMiB:surface.uncompressedMiB},
       culling,textures:world.renderer.info.memory.textures,geometries:world.renderer.info.memory.geometries};
     finishActivity('Benchmark complete','MIKUNI ASCENT / BLUE HOUR',
@@ -738,7 +741,7 @@
       resultRow('95th percentile',ms(b.p95))+resultRow('99th percentile',ms(b.p99))+
       resultRow('Worst frame',ms(b.worst))+resultRow('Frames over 33.3 ms',b.slow+' / '+b.frames)+resultRow('Frames with tire plume',String(profile.smokeFrames))+
       (surface?.slots?resultRow('Texture pages',surface.resident+' / '+surface.slots):'')+
-      '</dl><p class="dialog-tip">'+report.output.join(' × ')+' pixels · '+(world.graphics?.modern?qualityLabel()+' · ':'')+'Three measured passes. <button id="copy-benchmark" class="text-link">Copy full report</button></p>','Run again');
+      '</dl><p class="dialog-tip">'+report.output.join(' × ')+' pixels · '+(report.meanRenderScale<.999?Math.round(100*report.meanRenderScale)+'% render scale · ':'')+(world.graphics?.modern?qualityLabel()+' · ':'')+'Three measured passes. <button id="copy-benchmark" class="text-link">Copy full report</button></p>','Run again');
     bind('copy-benchmark',async()=>{
       try{await navigator.clipboard.writeText(JSON.stringify(report,null,1));setText('copy-benchmark','Copied');}
       catch{setText('copy-benchmark','Clipboard unavailable');console.log(JSON.stringify(report));}
@@ -1013,7 +1016,8 @@
       if(raw>dt&&!profile)drive.time+=raw-dt;
       if(profile){
         if(profile.pass>0 && !profile.skip){
-          profile.frames.push(raw*1000);
+          const scale=world.film.renderScale??1;
+          profile.frames.push(raw*1000);profile.scales+=scale;profile.minScale=Math.min(profile.minScale,scale);
           if(world.effects.smoke.mesh.visible)profile.smokeFrames++;
         }
         profile.skip=false;

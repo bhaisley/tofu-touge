@@ -520,7 +520,7 @@
       // The history knows nothing about the scene grid, so a new render scale
       // replaces two targets and the picture carries on.
       const scale=clamp(this.renderScale,.25,1),sw=Math.max(1,Math.round(w*scale)),sh=Math.max(1,Math.round(h*scale));
-      const samples=this.coverage && this.msaa>0 && sw*sh<=2650000 && s.quality===2 &&
+      const samples=this.coverage && this.msaa>0 && this.renderScale>=this.fullScale-.002 && sw*sh<=2650000 && s.quality===2 &&
         this.renderer.getPixelRatio()>=.99 ? 2 : 0;
       mipBias.value=Math.log2(scale);s.renderScale=scale;s.scene=[sw,sh];s.output=[w,h];
       // Either size can change while the other rounds to the same number.
