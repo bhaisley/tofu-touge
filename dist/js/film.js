@@ -481,12 +481,15 @@
       try{
         try{
           r.setRenderTarget(this.color);this.writePart.value=1;
+          world.visibility?.beforeMain(camera,cut);
           r.render(world.scene,camera);
         }finally{
+          world.visibility?.afterMain();
           this.writePart.value=0;
           p[8]=oldX;p[9]=oldY;
           camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
         }
+        world.visibility?.measure(camera,this.color.depthTexture);
         this.motionMatrices(camera,world.car,cut);
         this.setLight(world,camera);
         r.info.autoReset=false;r.autoClear=false;

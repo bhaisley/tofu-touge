@@ -38,8 +38,8 @@
     return result;
   }
 
-  // The sun's depth texels cover roughly 5 cm. A traffic mirror or a puddle
-  // resolves even less of the wheel castings and closely spaced body seams.
+  // A traffic mirror or a puddle resolves little of the wheel castings and
+  // closely spaced body seams.
   // Collapse sub-texel triangles into a second index on the same vertices:
   // all original normals, paint, UVs, lamp materials and suspension still apply.
   function* passIndex(geometry, tire) {
@@ -68,8 +68,49 @@
     return count<index.length*.85?new T.BufferAttribute(result.slice(0,count),1):null;
   }
 
+  // The sun's depth texels cover 5 to 8 cm and hold no normals, so its index
+  // can weld harder, across panel edges too. Each vertex keeps the side it
+  // faces: a pipe or a spoiler blade narrower than a cell stays a solid.
+  function* shadowIndex(geometry) {
+    const p=geometry.attributes.position.array,n=geometry.attributes.normal.array,index=geometry.index.array;
+    const cells=new Map(),vertices=new Uint32Array(p.length/3),cell=.032;
+    for(let i=0;i<vertices.length;i++){
+      if((i&8191)===8191)yield;
+      const j=3*i,ax=Math.abs(n[j]),ay=Math.abs(n[j+1]),az=Math.abs(n[j+2]);
+      const axis=ax>ay && ax>az?0:ay>az?1:2;
+      const x=Math.round(p[j]/cell)+256,y=Math.round(p[j+1]/cell)+256,z=Math.round(p[j+2]/cell)+256;
+      const key=((x*512+y)*512+z)*6+axis*2+(n[j+axis]<0?1:0);
+      const existing=cells.get(key);
+      if(existing===undefined){cells.set(key,i);vertices[i]=i;}else vertices[i]=existing;
+    }
+    const result=new index.constructor(index.length),seen=new Set();
+    let count=0;
+    for(let j=0;j<index.length;j+=3){
+      if(j && j%24576===0)yield;
+      const i=index[j],k=index[j+1],l=index[j+2];
+      let a=vertices[i],b=vertices[k],c=vertices[l];
+      if(a===b || a===c || b===c)continue;
+      // The depth pass culls by winding. A sliver that folds over while its
+      // corners move must still face the way its panel does.
+      if(a!==i || b!==k || c!==l){
+        const ux=p[3*b]-p[3*a],uy=p[3*b+1]-p[3*a+1],uz=p[3*b+2]-p[3*a+2];
+        const vx=p[3*c]-p[3*a],vy=p[3*c+1]-p[3*a+1],vz=p[3*c+2]-p[3*a+2];
+        const facing=(uy*vz-uz*vy)*(n[3*i]+n[3*k]+n[3*l])+(uz*vx-ux*vz)*(n[3*i+1]+n[3*k+1]+n[3*l+1])+
+          (ux*vy-uy*vx)*(n[3*i+2]+n[3*k+2]+n[3*l+2]);
+        if(facing<0){const t=b;b=c;c=t;}
+      }
+      // Several original triangles can land on the same three vertices.
+      while(a>b || a>c){const t=a;a=b;b=c;c=t;}
+      const key=(a*vertices.length+b)*vertices.length+c;
+      if(seen.has(key))continue;
+      seen.add(key);
+      result[count++]=a;result[count++]=b;result[count++]=c;
+    }
+    return count<index.length*.85?new T.BufferAttribute(result.slice(0,count),1):null;
+  }
+
   function* installSteps(car,course,atlas={}) {
-    const meshes=[],indices=new Map();
+    const meshes=[],reflected=[],indices=new Map();
     car.traverse(mesh=>{
       if(!mesh.isMesh)return;
       const g=mesh.geometry,a=g.attributes;
@@ -81,19 +122,31 @@
     });
     for(const mesh of meshes){
       const geometry=mesh.geometry,original=geometry.index;
-      if(!indices.has(geometry))indices.set(geometry,yield* passIndex(geometry,mesh.name==='tire'));
-      const reduced=indices.get(geometry);
-      if(!reduced)continue;
-      // Three calls the per-object hooks immediately around each color or
-      // depth draw. Shared wheel geometries return to their exact primary
-      // index between draws and for picking, close-ups and authoring tools.
-      mesh.onBeforeRender=(_renderer,_scene,camera)=>{
-        if(camera.userData.tougeReflectionPass)geometry.setIndex(reduced);
-      };
-      mesh.onBeforeShadow=()=>geometry.setIndex(reduced);
-      mesh.onAfterRender=mesh.onAfterShadow=()=>{if(geometry.index!==original)geometry.setIndex(original);};
+      if(!indices.has(geometry)){
+        const reduced=yield* passIndex(geometry,mesh.name==='tire'),depth=yield* shadowIndex(geometry);
+        let light=null;
+        if(reduced){
+          // The mirrors run the same programs as the main view. A second
+          // geometry over the same attribute table (occlusion arrives later)
+          // owns its vertex array, so neither pass respecifies the other's.
+          if(!geometry.boundingSphere)geometry.computeBoundingSphere();
+          light=new T.BufferGeometry();light.attributes=geometry.attributes;light.setIndex(reduced);
+          light.boundingSphere=geometry.boundingSphere;light.boundingBox=geometry.boundingBox;
+          light.drawRange=geometry.drawRange;
+        }
+        indices.set(geometry,{light,depth:depth||reduced});
+      }
+      const {light,depth}=indices.get(geometry);
+      // World swaps these before a reflection builds its render list.
+      if(light)reflected.push({mesh,full:geometry,light});
+      if(!depth)continue;
+      // Three calls the per-object hooks immediately around each depth draw,
+      // whose programs the color passes never share. Wheel geometries return
+      // to their exact index for picking, close-ups and authoring tools.
+      mesh.onBeforeShadow=()=>geometry.setIndex(depth);
+      mesh.onAfterShadow=()=>{if(geometry.index!==original)geometry.setIndex(original);};
     }
-    return installLighting(car,course,atlas);
+    return Object.assign(installLighting(car,course,atlas),{reflected});
   }
   function install(car,course) {
     const build=installSteps(car,course);

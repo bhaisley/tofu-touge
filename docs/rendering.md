@@ -44,6 +44,18 @@ The three mirrors share a rear-facing view from just behind the bumper. The door
 4. **Temporal reconstruction.** On capable WebGL 2 devices the main scene uses a half-float buffer and a depth texture. Eight subpixel offsets sample edges. Current and previous transforms reproject scenery, the sprung chassis and four independently spinning wheels. Transparent effects preserve the underlying surface ID. The resolve clips history in YCoCg color space and rejects depth discontinuities. Camera cuts, teleports, long frames and resizing reset it. Supported desktop GPUs add two geometry samples per pixel at up to 2.65 megapixels in the highest quality tier.
 5. **Lens and display.** Three progressively smaller images isolate bright highlights for bloom. A short depth-aware shutter uses screen velocity after history is resolved, keeping blur out of the next frame. The final pass balances the light, recovers some detail, gently darkens the corners, applies ACES filmic tone mapping and converts to sRGB with low-level dithering. HDR refers to internal lighting. Output is standard dynamic range.
 
+### What the GPU never has to draw
+
+`dist/js/visibility.js` keeps hidden and distant work away from the vertex shader. It is active on the HDR path. The direct fallbacks keep the original meshes and skip all of it.
+
+- **Occlusion.** After the main pass, its depth becomes a pyramid that keeps the farthest value (level 0 at a quarter of the resolution). One draw of points tests the world box of every fixed batch against it. A fenced pixel buffer returns the answers a frame or more later without a stall. A box is widened by the distance that the camera may cover before the answer expires, measured at the depth of whatever covers it. Three occluded answers in a row hide a batch, and the first visible one brings it back. A camera cut, a resize, a move beyond the margin or a view that looks past the measured screen edge also brings it back. A batch that can cast into the sun map stays. Hiding applies to the main scene render only, never to reflections or probes. Call `world.visibility.seen(object)` to keep a batch visible.
+- **When it rests.** An open valley hides nothing, so the pass stops for 150 frames if its recent savings stay below its cost. That threshold is an estimate (one draw counted as 1,500 triangles), not a GPU measurement.
+- **Terrain.** Both mountains use tiles of 48 × 48 cells. Distant tiles switch to every second or fourth vertex once the height error is below half a pixel and the haze covers the vertex colours. Tile rims keep every vertex, so neighbours always share edges. The road contact, tree roots and near tiles use the exact grid.
+- **Batches.** The terrain, road, shoulder, retaining banks, root shade, rock faces and opaque roadside fixtures each become one mesh per material with many sections. `WEBGL_multi_draw` submits the sections that the current camera (view, mirror or sun) can see in one call. Set `mesh.userData.whole` before the world is finished to leave a mesh alone. An original roadside mesh leaves the scene, and its `visible` flag still controls its section.
+- **Cars.** The sun map and the mirrors draw the car through welded index buffers over the same vertices.
+
+`world.visibility.report()` lists the current counts.
+
 ## Sound
 
 SuperCollider renders 53 local PCM assets, including six engine layers per car. Web Audio crossfades the loaded and closed-throttle layers, changes induction and exhaust with the camera, and places brief wall reflections on the correct side of the road. The naturally aspirated Trueno has no turbo channel. The FD3S brings in the second turbo as rpm and load rise. Tire scrub, sustained slides and wheel lock use separate sounds. Water and loose-shoulder sound follow the wheel contacts. The sounds are synthesized interpretations of the powertrains. The supplied music library and player are unchanged.
@@ -78,6 +90,9 @@ node tools/check-film.cjs --reduced
 node tools/check-film.cjs --webgl1 --compact --no-float
 node tools/check-fuji-sky.cjs
 node tools/check-forest.cjs
+node tools/check-visibility.cjs
+node tools/check-visibility.cjs --webgl1 --stages downhill
+node tools/check-visibility.cjs --no-float --stages downhill
 node tools/check-backlight.cjs
 node tools/check-garage.cjs
 node tools/check-chase-orbit.cjs
