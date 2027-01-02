@@ -1,5 +1,6 @@
 // Run the real display pipeline in the packaged HTML or from a local server.
 // node tools/check-film.cjs ["Tofu Touge.html"] [--touch] [--reduced] [--webgl1]
+// SIZE=640x360 keeps a software rasterizer bearable.
 // Set FRAMES=240 SIZE=1920x1080 to collect additional steady-state timings.
 'use strict';
 const assert=require('node:assert/strict');
@@ -7,7 +8,7 @@ const path=require('node:path');
 const {pathToFileURL}=require('node:url');
 const {chromium}=require('playwright');
 
-async function exercise({station,frames,noFloat,compact}){
+async function exercise({station,frames,noFloat,compact,deep}){
   const w=window.testWorld,d=window.testDrive,f=w.film,r=w.renderer,gl=r.getContext(),T=THREE;
   const check=(condition,description)=>{if(!condition)throw Error(description);};
   const stats={course:w.course.mapId,night:w.course.night,vehicle:w.vehicleId};
@@ -85,9 +86,20 @@ async function exercise({station,frames,noFloat,compact}){
   Object.assign(stats,{resolution:[gl.drawingBufferWidth,gl.drawingBufferHeight],post:{...f.stats},
     intervalMs:summary(intervals),submitMs:summary(js),gpuMs:summary(gpu)});
   if(f.active){
-    check(f.color.texture.type===T.HalfFloatType && f.color.depthTexture && f.color.width===gl.drawingBufferWidth,'HDR buffer size/type');
-    check(f.stats.passes===(f.coarse?5:6) && f.stats.history>=8,'Incomplete pipeline');
-    check(f.stats.contacts!==f.coarse,'Contact pass');
+    check(f.color.texture.type===T.HalfFloatType && f.color.depthTexture,'HDR buffer type');
+    const sized=()=>{
+      const W=gl.drawingBufferWidth,H=gl.drawingBufferHeight,k=f.renderScale;
+      check(f.color.width===Math.round(W*k) && f.color.height===Math.round(H*k),'Scene target is not output*renderScale');
+      check(f.contact.width===Math.ceil(f.color.width/2),'Contact target size');
+      check(f.temporal.every(t=>t.width===W && t.height===H),'History is not output-sized');
+      check(f.stats.renderScale===k && f.stats.scene[0]===f.color.width && f.stats.output[0]===W,'Reported sizes');
+      check(f.color.samples===(w.graphics.msaa && f.coverage?2:0),'Multisampling outside the ultra setting');
+    };
+    sized();
+    check(f.renderScale===w.graphics.renderScale,'Render scale differs from the graphics profile');
+    const contacts=!f.coarse && !!w.graphics.contacts;
+    check(f.stats.passes===(contacts?6:5) && f.stats.history>=8,'Incomplete pipeline');
+    check(f.stats.contacts===contacts,'Contact pass');
     check(f.stats.shutter>0===(!w.reducedMotion && w.motionBlur),'Motion preference');
     check(f.uniforms.glare.value>0 && f.uniforms.sharpFrame.value!==f.uniforms.history.value,'Bloom or history alias');
     check(f.delta[0].elements.some((v,i)=>Math.abs(v-f.delta[1].elements[i])>.001),'Body vs world motion');
@@ -112,9 +124,71 @@ async function exercise({station,frames,noFloat,compact}){
     for(let k=0;k<marked.length;k+=4)if(Math.abs(marked[k+1]-unmarked[k+1])>15)painted++;
     check(painted>15,'No visible markings in chase view');
     stats.decalPixels=painted;
+    const phases=[];
+    for(let i=1;i<4;i++){move(frames+i*.01);phases.push(f.noisePhase.value);}
+    check(f.noisePhase===TougeFilm.noisePhase && new Set(phases).size===3 && phases.every(x=>x>=0 && x<1),'Noise phase');
     const pose={yaw:.85,pitch:.19,zoom:1.14};
     for(let i=0;i<8;i++)w.render(1/60,d,false,pose);
-    check(f.uniforms.stableWeight.value===7/8 && f.stats.shutter===0,'Garage sample convergence');
+    check(f.uniforms.stable.value===1 && f.uniforms.age.value===7 && f.stats.shutter===0,'Garage sample convergence');
+    if(deep){
+      // A parked view must come to rest, and hold detail that one low-resolution
+      // frame does not. Compare both with 32 native frames averaged.
+      const settle=n=>{for(let i=0;i<n;i++)w.render(1/60,d,false,pose);};
+      const own=f.renderScale;
+      f.frame=0;settle(24);const early=screen();settle(8);const late=screen();
+      let drift=0;
+      for(let k=0;k<late.length;k++)drift+=Math.abs(late[k]-early[k]);
+      stats.settledDrift=+(drift/late.length*4/3).toFixed(3);
+      check(stats.settledDrift<.6,'A parked view keeps changing: '+stats.settledDrift);
+      if(own<1){
+        const enlarge=new T.ShaderMaterial({vertexShader:f.finish.vertexShader,uniforms:f.uniforms,depthTest:false,depthWrite:false,toneMapped:false,
+          fragmentShader:`varying vec2 st;uniform highp sampler2D sceneImage,sharpFrame;uniform vec2 pixel,jitter;void main(){
+            vec2 p=st/pixel+jitter-.5,f=fract(p);ivec2 q=ivec2(floor(p)),m=textureSize(sceneImage,0)-1;
+            #define AT(x,y) texelFetch(sceneImage,clamp(q+ivec2(x,y),ivec2(0),m),0).rgb
+            gl_FragColor=vec4(mix(mix(AT(0,0),AT(1,0),f.x),mix(AT(0,1),AT(1,1),f.x),f.y),texture2D(sharpFrame,st).a);}`});
+        const into=f.temporal[f.flip];
+        f.draw(enlarge,into);f.uniforms.sharpFrame.value=into.texture;f.draw(f.finish,null);
+        const single=screen();enlarge.dispose();
+        f.renderScale=1;f.resize();f.frame=0;settle(33);const reference=screen();
+        f.renderScale=own;f.resize();f.frame=0;
+        const detail=bytes=>{
+          const W=gl.drawingBufferWidth,H=gl.drawingBufferHeight,out=new Float32Array((W-2)*(H-2));
+          for(let y=1,n=0;y<H-1;y++)for(let x=1;x<W-1;x++,n++){
+            const k=4*(y*W+x)+1;
+            out[n]=4*bytes[k]-bytes[k-4]-bytes[k+4]-bytes[k-4*W]-bytes[k+4*W];
+          }
+          return out;
+        };
+        const wanted=detail(reference),correlation=bytes=>{
+          const a=detail(bytes);let ab=0,aa=0,bb=0;
+          for(let i=0;i<a.length;i++){ab+=a[i]*wanted[i];aa+=a[i]*a[i];bb+=wanted[i]*wanted[i];}
+          return ab/Math.sqrt(aa*bb);
+        };
+        stats.detail={upsampled:+correlation(late).toFixed(3),bilinear:+correlation(single).toFixed(3)};
+        check(stats.detail.upsampled>stats.detail.bilinear+.03,'Upsampling adds no detail: '+JSON.stringify(stats.detail));
+      }
+      // The frame budget spends scene pixels before canvas pixels, and a new
+      // render scale leaves the accumulated picture alone.
+      settle(3);
+      const full=f.renderScale,canvas=w.scale,age=f.frame,kept=f.temporal.map(t=>t.texture);
+      while(f.renderScale===full)w.measureFrame(.035);
+      check(w.scale===canvas && f.frame===age && f.temporal.every((t,i)=>t.texture===kept[i]),'Render scale reset the history');
+      sized();settle(1);check(f.stats.history===age && f.uniforms.reuse.value===1,'History lost after a scale change');
+      for(let i=0;i<4000 && w.scale>w.minScale+.011;i++){
+        if(w.scale<canvas)check(f.renderScale<=.5501,'Canvas shrank before the scene');
+        w.measureFrame(.035);
+      }
+      check(f.renderScale>=.55-1e-6,'Render scale below its floor');sized();
+      for(let i=0;i<40000 && (w.scale<canvas-.001 || f.renderScale<full-.001);i++)w.measureFrame(1/60);
+      check(Math.abs(w.scale-canvas)<.002 && Math.abs(f.renderScale-full)<.002,'Resolution recovery');
+      const setting=w.graphics.requested;
+      for(const name of ['low','ultra',setting]){
+        w.setGraphics(name);check(f.renderScale===TougeGraphics.tiers[w.graphics.name].renderScale,'Setting '+name);sized();
+        settle(1);check(!gl.getError(),'WebGL error in setting '+name);
+      }
+      f.stats.quality=f.coarse?1:2;f.pressure=0;
+      for(let i=0;i<8;i++)w.render(1/60,d,false,pose);
+    }
     // Inspect the real HDR surface tags on a side view. This also catches
     // shader hook conflicts that would silently break only the car's vectors.
     const probe=new T.ShaderMaterial({
@@ -130,7 +204,7 @@ async function exercise({station,frames,noFloat,compact}){
     }
     probe.dispose();
     check(moving>1000 && wheels>100 && moving>wheels*2,'Motion masks');
-    if(!f.coarse)check(shadowed>100 && shadowed<visible.length/4,'Contact occlusion');
+    if(contacts)check(shadowed>100 && shadowed<visible.length/4,'Contact occlusion');
     w.cycleCamera();move(frames+1);
     check(!f.stats.history && !f.stats.shutter && !f.uniforms.reuse.value,'Camera cut');
     move(frames+2);d.place(station);w.render(1/60,d,true);
@@ -142,6 +216,10 @@ async function exercise({station,frames,noFloat,compact}){
     check(f.stats.quality===0 && f.stats.passes===2 && !f.stats.shutter,'Load shedding');
     for(let i=0;i<1500;i++)f.budget(1/60,true);
     check(f.stats.quality===(f.coarse?1:2),'Quality recovery');
+  }
+  if(!f.active){
+    check(TougeFilm.noisePhase.value===.5 && f.noisePhase.value===.5,'Dither moves without a resolve');
+    w.setGraphics('ultra');w.setGraphics('auto');
   }
   check(w.camera.projectionMatrix.elements[8]===0 && w.camera.projectionMatrix.elements[9]===0,'Leaked projection jitter');
   check(!r.getRenderTarget() && r.autoClear && r.info.autoReset,'Leaked renderer state');
@@ -191,7 +269,7 @@ async function check(){
     for(const [stage,station] of [['downhill',1048],['uphill',870],['fuji-downhill',1510],['fuji-uphill',530]]){
       await click('button[data-map="'+(stage.startsWith('fuji')?'fuji':'haruna')+'"]');
       await click('button[data-stage="'+stage+'"]');await click('#view-car');await state('viewcar');await click('#car-back');
-      const result=await page.evaluate(exercise,{station,noFloat,compact,frames:Number(process.env.FRAMES||8)});
+      const result=await page.evaluate(exercise,{station,noFloat,compact,deep:stage==='downhill',frames:Number(process.env.FRAMES||8)});
       assert.equal(result.post.active,!legacy&&!noFloat);
       console.log(stage,JSON.stringify(result));
       assert.deepEqual(errors,[]);
@@ -203,7 +281,10 @@ async function check(){
       assert(await page.evaluate(()=>!testWorld.motionBlur && JSON.parse(localStorage.getItem('tofu-touge-settings-v1')).motionBlur===false));
       await click('#blur-setting');
     }else assert.equal(await page.locator('#blur-setting').count(),0);
-    assert(await page.evaluate(()=>!testWorld.film.active||testWorld.film.color.width===testWorld.renderer.getContext().drawingBufferWidth));
+    assert(await page.evaluate(()=>!testWorld.film.active||(()=>{
+      const f=testWorld.film,W=testWorld.renderer.getContext().drawingBufferWidth;
+      return f.temporal[0].width===W && f.color.width===Math.round(W*f.renderScale);
+    })()));
     assert.deepEqual(errors,[]);
     console.log('All four lighting setups, camera cuts, history, frame budget and pause settings passed.');
   }finally{await browser.close();}
