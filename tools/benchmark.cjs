@@ -142,7 +142,7 @@ async function drive({stage,viewList,stations,views,frames,shots,time,warm}){
     for(const stage of opt('--stages','downhill,uphill,fuji-downhill,fuji-uphill').split(',')){
       const context=await browser.newContext({viewport:{width,height}}),page=await context.newPage();
       let bytes=0,requests=0;const errors=[];
-      page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,900));});
+      page.on('pageerror',e=>{errors.push(e.message);if(has('--verbose'))console.error(e.stack);});page.on('console',m=>{if(m.type()==='error'){errors.push(m.text().slice(0,900));if(has('--verbose'))console.error(m.text().slice(0,2500));}});
       page.on('response',r=>{if(!/\.(mp3|wav)/.test(r.url())){requests++;bytes+=Number(r.headers()['content-length']||0);}});
       await page.addInitScript(`(${instrument})()`);
       await page.addInitScript(({stage,tier})=>{

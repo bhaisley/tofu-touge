@@ -88,8 +88,115 @@
     normal = normalize(tbn * vec3(stoneSlope * normalScale * microRelief, stoneZ));
   `;
 
+  // The drainage, paint and reflection model of the road, shared by the
+  // photographed tile and by the virtual texture. `stone` supplies aggregate;
+  // `standing` lets a surface with real height decide which stones stay dry.
+  const pavementShader = {
+    varyings: `
+          varying vec2 roadMetres;
+          varying vec3 roadWorld;`,
+    uniforms: `
+          uniform sampler2D wetDrainage;
+          uniform sampler2D wetScene;
+          uniform float wetHalfWidth;
+          uniform mat4 wetProjection;
+          uniform vec4 wetPlane;
+          uniform float wetStation;
+          uniform vec2 wetTexel;
+          uniform float wetReady;`,
+    surface: (stone,standing='') => `
+          const vec3 bedUV = vec3(${waterPattern.depression});
+          const vec3 runUV = vec3(${waterPattern.runoff});
+          const vec3 cutUV = vec3(${waterPattern.erosion});
+          const vec4 weights = vec4(${waterPattern.weights});
+          const vec3 tire = vec3(${waterPattern.tire});
+          vec2 soilUV = vec2(dot(roadMetres,bedUV.xy),roadMetres.y*bedUV.z);
+          vec3 basin = texture2D(wetDrainage,soilUV).rgb;
+          vec3 runoff = texture2D(wetDrainage,roadWorld.xz*runUV.x+runUV.yz).rgb;
+          ${stone}
+          float stoneLuma = dot(diffuseColor.rgb,vec3(.21,.72,.07));
+          float across = abs(roadMetres.x);
+          float trackDistance = abs(abs(across-tire.x+(runoff.b-.5)*tire.y)-tire.z);
+          float wheelTrack = 1.0 - smoothstep(${waterPattern.tireBand},trackDistance);
+          float verge = smoothstep(${waterPattern.verge},across + 4.85-wetHalfWidth);
+          float erosion = texture2D(wetDrainage,roadWorld.xz*cutUV.x+cutUV.yz).g;
+          float basinHeight = dot(vec4(basin.r,runoff.r,basin.g-.5,erosion-.5),weights);
+          float water = smoothstep(.412,.675,basinHeight-wheelTrack*.115+verge*.045);
+          float pool = smoothstep(${waterPattern.pool},basinHeight-wheelTrack*${waterPattern.trackDrain}+verge*${waterPattern.edgeFill});
+          float film = clamp(.042 + water*.28 + pool*.68, 0., 1.);
+          ${standing}
+          diffuseColor.rgb *= (.49 + .10*(runoff.b-.5)) * mix(1.,.52,film) * (1.-.10*wheelTrack);
+
+          // Short runs of joint sealer follow the lane edge. Vary their
+          // position and dogleg per station so a pattern never tiles uphill.
+          float section = floor(roadMetres.y/31.);
+          vec3 patchShape = texture2D(wetDrainage,vec2(section*.137+.31,section*.261+.47)).rgb;
+          float alongPatch = mod(roadMetres.y,31.)-4.0-10.*patchShape.b;
+          float patchLength = 2.2+7.0*patchShape.r;
+          float patchSide = patchShape.g > .49 ? 1. : -1.;
+          float patchEdge = patchSide*(1.55+2.45*patchShape.b) + alongPatch*(patchShape.r-.5)*.8
+            + (texture2D(wetDrainage,vec2(section*.41,alongPatch*.033)).g-.5)*.24;
+          float jointWidth = max(.003,fwidth(roadMetres.x-patchEdge));
+          float joint = (1.-smoothstep(.009,.028+jointWidth*.45,abs(roadMetres.x-patchEdge)))
+            * min(1.,.034/jointWidth) * smoothstep(0.,.19,alongPatch)
+            * (1.-smoothstep(patchLength-.23,patchLength,alongPatch));
+          diffuseColor.rgb *= 1.-joint*.55;
+          float looseGravel = smoothstep(wetHalfWidth-.23,wetHalfWidth,across+(runoff.g-.5)*.18);
+          diffuseColor.rgb = mix(diffuseColor.rgb,diffuseColor.rgb*1.32+vec3(.013,.010,.006),
+            looseGravel*(.37+.51*basin.g));
+
+          // Paint is laid over the aggregate. Chips and abrasion appear in
+          // both the pigment and the sheen; the markings receive real shadows.
+          float aa = max(.005,fwidth(roadMetres.x)*.72);
+          float edgeNoise = (basin.g-.5)*.012;
+          float centre = 1.-smoothstep(.067-aa,.067+aa,abs(roadMetres.x+edgeNoise));
+          float sideline = 1.-smoothstep(.056-aa,.056+aa,abs(across-wetHalfWidth+.33+edgeNoise));
+          float chips = smoothstep(.146,.213,stoneLuma + (basin.g-.5)*.059);
+          float paint = max(centre,sideline)*mix(.24,.96,chips);
+          vec3 paintColor = mix(vec3(.56,.59,.54),vec3(.58,.29,.045),centre);
+          diffuseColor.rgb = mix(diffuseColor.rgb,paintColor*(.82+.16*basin.g)*(1.-.14*film),paint);
+`,
+    roughness: `
+          float roughnessFactor = mix(.54 + .35*stoneData.b,.083,film) * (1.-.16*joint);
+          roughnessFactor = mix(roughnessFactor,mix(.61,.18,film),paint*.52);
+          float microRelief = mix(1.0,.14,film) * (1.-.30*paint);
+`,
+    mirror: `
+          float planeDistance = dot(wetPlane,vec4(roadWorld,1.));
+          float stationMatch = 1.-smoothstep(26.,69.,abs(roadMetres.y-wetStation));
+          float planeMatch = 1.-smoothstep(.23,.98,abs(planeDistance));
+          float localCoverage = wetReady * stationMatch * planeMatch * (.005 + .052*water + .943*pool);
+          if(localCoverage > .004) {
+            // Project the road point onto this capture's tangent plane. Losing
+            // the grade match or the capture edge hands back to standard IBL.
+            vec4 projected = wetProjection*vec4(roadWorld-wetPlane.xyz*planeDistance,1.);
+            vec2 uvMirror = projected.xy / max(.001,projected.w) * .5 + .5;
+            vec2 border = min(uvMirror,1.-uvMirror);
+            float inFrame = smoothstep(.001,.047,min(border.x,border.y))*step(.01,projected.w);
+            vec2 distortion = (stoneData.rg-.5) * wetTexel * mix(4.1,.9,pool)
+              + vec2(basin.g-.5,runoff.g-.5)*wetTexel*1.25;
+            vec2 sampleUV = clamp(uvMirror+distortion,wetTexel*2.,1.-wetTexel*2.);
+            vec2 spread = wetTexel * mix(3.6,.80,pool);
+            vec3 reflected = texture2D(wetScene,sampleUV).rgb*.40;
+            reflected += (texture2D(wetScene,sampleUV+vec2(spread.x,0.)).rgb
+              + texture2D(wetScene,sampleUV-vec2(spread.x,0.)).rgb
+              + texture2D(wetScene,sampleUV+vec2(0.,spread.y*1.55)).rgb
+              + texture2D(wetScene,sampleUV-vec2(0.,spread.y*1.55)).rgb)*.15;
+            float incidence = clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+            // Same air/water boundary as Lake Yamanaka, n = 1.333. The
+            // reflected scene replaces the sky lobe over filmed asphalt.
+            // Leave the direct light glints from the sun and headlights.
+            float fresnel = .0204 + .9796 * pow(1.-incidence,5.);
+            float covered = localCoverage * inFrame;
+            vec3 wetLight = reflectedLight.directSpecular + mix(totalDiffuse,reflected,fresnel);
+            outgoingLight = mix(outgoingLight,wetLight,covered);
+          }
+          #include <opaque_fragment>
+        `
+  };
+
   class WetRoad {
-    constructor(renderer, forestGround) {
+    constructor(renderer, forestGround, surfaces=null) {
       const capabilities = renderer.capabilities;
       this.enabled = capabilities.maxTextures >= 8;
       this.camera = new T.PerspectiveCamera();
@@ -132,9 +239,10 @@
         wetReady: { value: 0 },
         wetDrainage: { value: drainageMap() }
       };
-      this.pavement = this.makePavement(renderer);
+      this.surfaces = surfaces;
+      this.pavement = surfaces ? TougeGround.pavement(surfaces,this.uniforms,pavementShader) : this.makePavement(renderer);
       this.forestGround = forestGround;
-      this.shoulder = this.makeShoulder(renderer,forestGround?.map || forestGround);
+      this.shoulder = surfaces ? TougeGround.shoulder(surfaces) : this.makeShoulder(renderer,forestGround?.map || forestGround);
     }
 
     makeShoulder(renderer,forestAlbedo) {
@@ -212,104 +320,12 @@
           roadWorld = (modelMatrix * vec4(transformed,1.)).xyz;
         `);
         shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec2 roadMetres;
-          varying vec3 roadWorld;
-          uniform sampler2D wetDrainage;
-          uniform sampler2D wetScene;
-          uniform float wetHalfWidth;
-          uniform mat4 wetProjection;
-          uniform vec4 wetPlane;
-          uniform float wetStation;
-          uniform vec2 wetTexel;
-          uniform float wetReady;
-        `).replace('#include <map_fragment>', `
-          #include <map_fragment>
-          const vec3 bedUV = vec3(${waterPattern.depression});
-          const vec3 runUV = vec3(${waterPattern.runoff});
-          const vec3 cutUV = vec3(${waterPattern.erosion});
-          const vec4 weights = vec4(${waterPattern.weights});
-          const vec3 tire = vec3(${waterPattern.tire});
-          vec2 soilUV = vec2(dot(roadMetres,bedUV.xy),roadMetres.y*bedUV.z);
-          vec3 basin = texture2D(wetDrainage,soilUV).rgb;
-          vec3 runoff = texture2D(wetDrainage,roadWorld.xz*runUV.x+runUV.yz).rgb;
-          vec3 stoneData = texture2D(normalMap,vNormalMapUv).rgb;
-          float stoneLuma = dot(diffuseColor.rgb,vec3(.21,.72,.07));
-          float across = abs(roadMetres.x);
-          float trackDistance = abs(abs(across-tire.x+(runoff.b-.5)*tire.y)-tire.z);
-          float wheelTrack = 1.0 - smoothstep(${waterPattern.tireBand},trackDistance);
-          float verge = smoothstep(${waterPattern.verge},across + 4.85-wetHalfWidth);
-          float erosion = texture2D(wetDrainage,roadWorld.xz*cutUV.x+cutUV.yz).g;
-          float basinHeight = dot(vec4(basin.r,runoff.r,basin.g-.5,erosion-.5),weights);
-          float water = smoothstep(.412,.675,basinHeight-wheelTrack*.115+verge*.045);
-          float pool = smoothstep(${waterPattern.pool},basinHeight-wheelTrack*${waterPattern.trackDrain}+verge*${waterPattern.edgeFill});
-          float film = clamp(.042 + water*.28 + pool*.68, 0., 1.);
-          diffuseColor.rgb *= (.49 + .10*(runoff.b-.5)) * mix(1.,.52,film) * (1.-.10*wheelTrack);
-
-          // Short runs of joint sealer follow the lane edge. Vary their
-          // position and dogleg per station so a pattern never tiles uphill.
-          float section = floor(roadMetres.y/31.);
-          vec3 patchShape = texture2D(wetDrainage,vec2(section*.137+.31,section*.261+.47)).rgb;
-          float alongPatch = mod(roadMetres.y,31.)-4.0-10.*patchShape.b;
-          float patchLength = 2.2+7.0*patchShape.r;
-          float patchSide = patchShape.g > .49 ? 1. : -1.;
-          float patchEdge = patchSide*(1.55+2.45*patchShape.b) + alongPatch*(patchShape.r-.5)*.8
-            + (texture2D(wetDrainage,vec2(section*.41,alongPatch*.033)).g-.5)*.24;
-          float jointWidth = max(.003,fwidth(roadMetres.x-patchEdge));
-          float joint = (1.-smoothstep(.009,.028+jointWidth*.45,abs(roadMetres.x-patchEdge)))
-            * min(1.,.034/jointWidth) * smoothstep(0.,.19,alongPatch)
-            * (1.-smoothstep(patchLength-.23,patchLength,alongPatch));
-          diffuseColor.rgb *= 1.-joint*.55;
-          float looseGravel = smoothstep(wetHalfWidth-.23,wetHalfWidth,across+(runoff.g-.5)*.18);
-          diffuseColor.rgb = mix(diffuseColor.rgb,diffuseColor.rgb*1.32+vec3(.013,.010,.006),
-            looseGravel*(.37+.51*basin.g));
-
-          // Paint is laid over the aggregate. Chips and abrasion appear in
-          // both the pigment and the sheen; the markings receive real shadows.
-          float aa = max(.005,fwidth(roadMetres.x)*.72);
-          float edgeNoise = (basin.g-.5)*.012;
-          float centre = 1.-smoothstep(.067-aa,.067+aa,abs(roadMetres.x+edgeNoise));
-          float sideline = 1.-smoothstep(.056-aa,.056+aa,abs(across-wetHalfWidth+.33+edgeNoise));
-          float chips = smoothstep(.146,.213,stoneLuma + (basin.g-.5)*.059);
-          float paint = max(centre,sideline)*mix(.24,.96,chips);
-          vec3 paintColor = mix(vec3(.56,.59,.54),vec3(.58,.29,.045),centre);
-          diffuseColor.rgb = mix(diffuseColor.rgb,paintColor*(.82+.16*basin.g)*(1.-.14*film),paint);
-        `).replace('#include <roughnessmap_fragment>', `
-          float roughnessFactor = mix(.54 + .35*stoneData.b,.083,film) * (1.-.16*joint);
-          roughnessFactor = mix(roughnessFactor,mix(.61,.18,film),paint*.52);
-          float microRelief = mix(1.0,.14,film) * (1.-.30*paint);
-        `).replace('#include <normal_fragment_maps>', packedNormal)
-          .replace('#include <opaque_fragment>', `
-          float planeDistance = dot(wetPlane,vec4(roadWorld,1.));
-          float stationMatch = 1.-smoothstep(26.,69.,abs(roadMetres.y-wetStation));
-          float planeMatch = 1.-smoothstep(.23,.98,abs(planeDistance));
-          float localCoverage = wetReady * stationMatch * planeMatch * (.005 + .052*water + .943*pool);
-          if(localCoverage > .004) {
-            // Project the road point onto this capture's tangent plane. Losing
-            // the grade match or the capture edge hands back to standard IBL.
-            vec4 projected = wetProjection*vec4(roadWorld-wetPlane.xyz*planeDistance,1.);
-            vec2 uvMirror = projected.xy / max(.001,projected.w) * .5 + .5;
-            vec2 border = min(uvMirror,1.-uvMirror);
-            float inFrame = smoothstep(.001,.047,min(border.x,border.y))*step(.01,projected.w);
-            vec2 distortion = (stoneData.rg-.5) * wetTexel * mix(4.1,.9,pool)
-              + vec2(basin.g-.5,runoff.g-.5)*wetTexel*1.25;
-            vec2 sampleUV = clamp(uvMirror+distortion,wetTexel*2.,1.-wetTexel*2.);
-            vec2 spread = wetTexel * mix(3.6,.80,pool);
-            vec3 reflected = texture2D(wetScene,sampleUV).rgb*.40;
-            reflected += (texture2D(wetScene,sampleUV+vec2(spread.x,0.)).rgb
-              + texture2D(wetScene,sampleUV-vec2(spread.x,0.)).rgb
-              + texture2D(wetScene,sampleUV+vec2(0.,spread.y*1.55)).rgb
-              + texture2D(wetScene,sampleUV-vec2(0.,spread.y*1.55)).rgb)*.15;
-            float incidence = clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-            // Same air/water boundary as Lake Yamanaka, n = 1.333. The
-            // reflected scene replaces the sky lobe over filmed asphalt.
-            // Leave the direct light glints from the sun and headlights.
-            float fresnel = .0204 + .9796 * pow(1.-incidence,5.);
-            float covered = localCoverage * inFrame;
-            vec3 wetLight = reflectedLight.directSpecular + mix(totalDiffuse,reflected,fresnel);
-            outgoingLight = mix(outgoingLight,wetLight,covered);
-          }
-          #include <opaque_fragment>
-        `);
+${pavementShader.varyings}${pavementShader.uniforms}
+        `).replace('#include <map_fragment>', '#include <map_fragment>\n'+
+          pavementShader.surface('vec3 stoneData = texture2D(normalMap,vNormalMapUv).rgb;'))
+          .replace('#include <roughnessmap_fragment>', pavementShader.roughness)
+          .replace('#include <normal_fragment_maps>', packedNormal)
+          .replace('#include <opaque_fragment>', pavementShader.mirror);
       };
       return material;
     }
@@ -531,7 +547,7 @@
         renderer.setRenderTarget(this.target);
         renderer.state.buffers.depth.setMask(true);
         if (!renderer.autoClear) renderer.clear();
-        renderer.render(scene,mirror);
+        if(this.surfaces)this.surfaces.simple(()=>renderer.render(scene,mirror));else renderer.render(scene,mirror);
         this.lastDrawCalls=renderer.info.render.calls;
         this.lastTriangles=renderer.info.render.triangles;
         this.uniforms.wetReady.value=1;

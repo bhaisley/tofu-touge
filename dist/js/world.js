@@ -66,7 +66,7 @@
       yield;
     }
   }
-  function* addTerrain(scene,course,groundAt,sky){
+  function* addTerrain(scene,course,groundAt,sky,surfaces){
     const b=course.bounds,step=7,margin=260,x0=b.minX-margin,z0=b.minZ-margin;
     const nx=Math.ceil((b.maxX-b.minX+2*margin)/step),nz=Math.ceil((b.maxZ-b.minZ+2*margin)/step);
     const pos=[],colors=[],uv=[],edges=[],cover=[],idx=[],r=rng(371);
@@ -89,11 +89,16 @@
     const geo=geometry(pos,idx,uv,colors);
     geo.setAttribute('rim',new T.Float32BufferAttribute(edges,1));
     geo.setAttribute('grassCover',new T.Float32BufferAttribute(cover,1));
-    const material=TougeLighting.scannedSurface('forest-floor',.75,{vertexColors:true});
-    const bankMaterial=material.clone();
-    bankMaterial.side=T.DoubleSide;bankMaterial.onBeforeCompile=material.onBeforeCompile;
-    TougeLighting.detailTerrainMaterial(bankMaterial,sky);
-    TougeLighting.detailTerrainMaterial(material,sky);
+    let material,bankMaterial;
+    if(surfaces){
+      material=TougeGround.terrain(surfaces,sky);bankMaterial=TougeGround.terrain(surfaces,sky,{side:T.DoubleSide});
+    }else{
+      material=TougeLighting.scannedSurface('forest-floor',.75,{vertexColors:true});
+      bankMaterial=material.clone();
+      bankMaterial.side=T.DoubleSide;bankMaterial.onBeforeCompile=material.onBeforeCompile;
+      TougeLighting.detailTerrainMaterial(bankMaterial,sky);
+      TougeLighting.detailTerrainMaterial(material,sky);
+    }
     if(fuji)yield* addMikuniTerrainTiles(scene,geo,material,nx,nz);
     else{
       const m=new T.Mesh(geo,material);
@@ -236,8 +241,8 @@
     wetRoad.dressVerge(scene,course,roadHeight);
     return {roadHeight,markings};
   }
-  function addRetainingWalls(scene,course,groundAt,forestFloor){
-    const stone=TougeLighting.scannedSurface('haruna-masonry',1.0,{side:T.DoubleSide,vertexColors:true});
+  function addRetainingWalls(scene,course,groundAt,forestFloor,surfaces){
+    const stone=surfaces?TougeGround.masonry(surfaces):TougeLighting.scannedSurface('haruna-masonry',1.0,{side:T.DoubleSide,vertexColors:true});
     const pos=[],uv=[],idx=[],faceColors=[],cap=[],capUV=[],capIdx=[],earth=[],earthUV=[],earthIdx=[],soilColors=[];
     function strip(index,base,stride,side){
       const a=base,b=a+1,c=a+stride,d=c+1;
@@ -416,7 +421,7 @@
       // A new mountain owns a fresh canvas. Release the old context and all
       // its targets; a genuinely lost context on the live canvas can recover.
       const renderer=this.renderer;
-      this.film?.dispose();this.sky?.userData.release?.();
+      this.film?.dispose();this.surfaces?.dispose();this.sky?.userData.release?.();
       this.parkedMap?.dispose();this.wetRoad?.target.dispose();this.rearView?.dispose();
       // Drop renderer-owned listeners from shared textures. Their decoded
       // images remain in the CPU cache, ready to upload for the next pass.
@@ -431,6 +436,8 @@
       const options={powerPreference:'high-performance',alpha:false,stencil:false};
       const context=canvas?.getContext?.('webgl2',{...options,antialias:false})||null;
       this.renderer=new T.WebGLRenderer({...options,canvas,context,antialias:!context});
+      this.graphics=window.TougeGraphics?.resolve(window.TougeGraphicsSetting,this.renderer,window.matchMedia('(any-pointer: coarse)').matches||innerWidth<760);
+      this.surfaces=this.graphics?.modern?new TougeSurfaces(this.renderer,this.graphics):null;
       this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.04;
       this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
       this.scene=new T.Scene();this.scene.background=new T.Color(0x899da6);this.scene.fog=new T.FogExp2(0x596d74,.00215);
@@ -444,17 +451,17 @@
       this.sky.userData.setNight(activeCourse.night);
       this.sun=TougeLighting.makeSun(this.scene,innerWidth<760||this.touchMikuni?1024:2048,course.mapId==='fuji');
       yield;
-      const groundAt=landHeight(course),forestFloor=yield* addTerrain(this.scene,course,groundAt,this.sky);
+      const groundAt=landHeight(course),forestFloor=yield* addTerrain(this.scene,course,groundAt,this.sky,this.surfaces);
       yield;
-      this.wetRoad=new TougeWetRoad(this.renderer,forestFloor);
+      this.wetRoad=new TougeWetRoad(this.renderer,forestFloor,this.surfaces);
       yield;
       const road=addRoad(this.scene,course,groundAt,this.wetRoad);
       this.routeMarkings=road.markings;
       this.roadHeight=(x,z,hint)=>road.roadHeight(x,z,this.course.physicalIndex(hint));
       yield;
-      this.walls=addRetainingWalls(this.scene,course,groundAt,forestFloor);
+      this.walls=addRetainingWalls(this.scene,course,groundAt,forestFloor,this.surfaces);
       yield;
-      yield* window.addRockCuts.steps(this.scene,course,forestFloor,groundAt);
+      yield* window.addRockCuts.steps(this.scene,course,forestFloor,groundAt,this.surfaces);
       yield;
       this.forest=yield* window.addForest.steps(this.scene,course,groundAt,forestFloor,this.walls,this.sky);
       this.roadside=yield* window.addRoadside.steps(this.scene,course);
@@ -466,6 +473,7 @@
           if(object!==this.sky && (object.isMesh || object.isGroup))object.matrixAutoUpdate=false;
         });
       }
+      this.surfaces?.watch(this.scene);
       this.film=new TougeFilm(this.renderer,window.matchMedia('(any-pointer: coarse)').matches||innerWidth<760);
       this.rig=new T.Group();this.rig.rotation.order='YXZ';this.scene.add(this.rig);
       this.parkedStation=NaN;this.parkedMap=null;this.probeCenter=new T.Vector3();
@@ -543,7 +551,7 @@
       return buildBatches(this.mountVehicle(id,this.course.physicalCourse),pause);
     }
     async warmGraphics(pause){
-      await Promise.all([this.sky.userData.whenReady(),this.carLighting.whenReady()]);
+      await Promise.all([this.sky.userData.whenReady(),this.carLighting.whenReady(),this.surfaces?.ready]);
       await pause();
       const {renderer,scene,camera}=this;
       // Main view, wet road and traffic mirrors share scene-linear variants.
@@ -954,12 +962,18 @@
       if(walkaround && this.sky.material.uniforms.ready.value && (Number.isNaN(this.parkedStation)||Math.abs(this.parkedStation-c.contact.s)>3)){
         this.parkedMap?.dispose();
         this.rig.localToWorld(this.probeCenter.set(0,.98,.08));
-        this.parkedMap=TougePassReflections.captureParked(this,this.probeCenter);
+        const capture=()=>TougePassReflections.captureParked(this,this.probeCenter);
+        this.parkedMap=this.surfaces?this.surfaces.simple(capture):capture();
         this.parkedStation=c.contact.s;
       }
       this.carLighting.setParked(walkaround?this.parkedMap?.texture||null:null,this.probeCenter);
-      const rearDrawn=this.rearView.update(this,cockpit,viewCut,mirrorDrawn);
+      const mirrors=()=>this.rearView.update(this,cockpit,viewCut,mirrorDrawn);
+      const rearDrawn=this.surfaces?this.surfaces.simple(mirrors):mirrors();
       this.wetRoad.update(this.renderer,this.scene,this.camera,c,this.sky,dt,viewCut,this.scale,mirrorDrawn || rearDrawn);
+      if(this.surfaces){
+        this.surfaces.uniforms.surfPhase.value=this.film.noisePhase?.value??(this.film.frame*.61803399)%1;
+        this.surfaces.update(this.camera,this.film.color.width,this.film.color.height);
+      }
       const shadow=this.renderer.shadowMap,auto=shadow.autoUpdate;
       if(!newShadow)shadow.autoUpdate=false;
       // Meter the cockpit for the dash only during the main render.

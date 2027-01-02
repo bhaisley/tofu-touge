@@ -92,7 +92,7 @@
     return chosen;
   }
 
-  function* rockCutSteps(scene,course,forestFloor,groundAt) {
+  function* rockCutSteps(scene,course,forestFloor,groundAt,surfaces=null) {
     const random=randomSource(0x9bc73),height=forestFloor?.drawnHeight || groundAt;
     const group=new T.Group();group.name='Exposed Haruna bedrock';
     const shapes=[];
@@ -100,7 +100,7 @@
       yield;
       shapes.push(fracturedBlock(random));
     }
-    const material=TougeLighting.scannedSurface('haruna-volcanic',.88,{
+    const material=surfaces?TougeGround.rock(surfaces):TougeLighting.scannedSurface('haruna-volcanic',.88,{
       vertexColors:true,roughness:.94,metalness:0,envMapIntensity:.55
     });
     material.name='Fractured volcanic rock';
