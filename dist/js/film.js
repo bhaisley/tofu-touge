@@ -400,7 +400,7 @@
       this.mipBias=mipBias;mipBias.value=0;
       // Scene pixels per output pixel along each axis, and wanted coverage
       // samples. World.setGraphics and the frame budget change them.
-      this.renderScale=1;this.msaa=0;this.allowContacts=true;
+      this.renderScale=this.fullScale=1;this.msaa=0;this.allowContacts=true;
       this.active=renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float');
       this.stats={active:this.active,history:0,cuts:0,passes:0,contacts:false,shutter:0,quality:coarse?1:2,
         renderScale:1,scene:[0,0],output:[0,0],samples:0};
@@ -498,7 +498,12 @@
     }
     configure(graphics){
       if(!graphics || !this.active)return;
-      this.renderScale=graphics.renderScale;this.msaa=graphics.msaa;this.allowContacts=!!graphics.contacts;
+      // A GPU without sixteen samplers resolves to the low table row for its
+      // materials. It could always afford native pixels and contact shadows,
+      // so keep both unless the player asked for the low setting.
+      const fallback=graphics.modern===false && graphics.requested!=='low';
+      this.renderScale=this.fullScale=fallback?1:graphics.renderScale;
+      this.msaa=graphics.msaa;this.allowContacts=fallback || !!graphics.contacts;
       this.resize();
     }
     // Frames a parked view needs to visit its subpixel pattern three times.
@@ -518,6 +523,10 @@
       const samples=this.coverage && this.msaa>0 && sw*sh<=2650000 && s.quality===2 &&
         this.renderer.getPixelRatio()>=.99 ? 2 : 0;
       mipBias.value=Math.log2(scale);s.renderScale=scale;s.scene=[sw,sh];s.output=[w,h];
+      // Either size can change while the other rounds to the same number.
+      u.sharpness.value.set(falloff*(w/sw)**2,falloff*(h/sh)**2);
+      u.typical.value=typicalWeight(scale);
+      this.pattern=jitters(scale);
       if(this.color.width===sw && this.color.height===sh && this.color.samples===samples)return;
       if(this.color.samples!==samples){this.color.samples=samples;this.color.dispose();}
       s.samples=samples;
@@ -525,9 +534,6 @@
       this.contact.setSize(Math.ceil(sw/2),Math.ceil(sh/2));
       u.contactSize.value.set(this.contact.width,this.contact.height);
       u.pixel.value.set(1/sw,1/sh);
-      u.sharpness.value.set(falloff*(w/sw)**2,falloff*(h/sh)**2);
-      u.typical.value=typicalWeight(scale);
-      this.pattern=jitters(scale);
     }
     warm(){
       if(!this.active)return;
@@ -545,7 +551,7 @@
       for(const rt of this.targets)rt.dispose();
       for(const m of [this.resolve,this.ambient,this.bloom,this.finish])m.dispose();
       this.quad.dispose();
-      this.active=false;this.targets=null;
+      this.active=false;this.targets=null;noisePhase.value=.5;mipBias.value=0;
     }
     draw(material,target){
       this.mesh.material=material;
@@ -665,12 +671,14 @@
         r.setRenderTarget(prev);
       }
     }
-    budget(dt,scaledDown){
+    // Render scale goes first, then the contact pass, then with the canvas
+    // already small the bloom and shutter.
+    budget(dt,scaledDown,sceneDown=true){
       if(!this.active)return;
       this.pressure=clamp(this.pressure+(dt>.027?dt:dt<.019?-dt*.32:0),0,3);
       const top=this.coarse?1:2;
       const quality=this.stats.quality;
-      if(this.pressure>1.3 && quality>0 && (quality===2 || scaledDown)){
+      if(this.pressure>1.3 && quality>0 && (quality===2?sceneDown:scaledDown)){
         this.stats.quality--;this.pressure=.75;
       }else if(this.pressure===0 && quality<top){
         this.stats.quality++;this.pressure=.85;

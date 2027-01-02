@@ -992,8 +992,9 @@
       }else this.stalled=false;
       // The temporal upsampler hides missing scene pixels far better than the
       // canvas does. Spend those first and win them back last.
-      const film=this.film,fullRender=film.active?this.graphics?.renderScale??1:1,minRender=film.active?Math.min(.55,fullRender):1;
-      film.budget(dt,this.scale<=this.minScale+.04 && film.renderScale<=minRender+.01);
+      const film=this.film,fullRender=film.fullScale,minRender=film.active?Math.min(.55,fullRender):1;
+      const sceneDown=film.renderScale<=minRender+.01;
+      film.budget(dt,this.scale<=this.minScale+.04 && sceneDown,sceneDown);
       if(dt>.025){this.slowTime+=dt*clamp((dt-.020)/.013,.35,1.4);this.fastTime=0;}
       else {
         this.slowTime=Math.max(0,this.slowTime-dt*.60);

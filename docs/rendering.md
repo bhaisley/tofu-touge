@@ -50,7 +50,7 @@ SuperCollider renders 53 local PCM assets, including six engine layers per car. 
 
 ## Performance and compatibility
 
-Touch devices start with temporal reconstruction and a lighter pass that keeps the baked and road-contact shadows. If frame intervals stay high, the game reduces the render scale, down to 0.55, then the output resolution and effects. It restores quality gradually as timing recovers. The main buffer is capped at 4.2 megapixels on desktop and 1.85 megapixels on touch. WebGL 1 and devices without renderable floating-point buffers present directly with simpler lighting. The scene still runs without filtered HDR environment maps when half-float targets are unavailable.
+Touch devices start with temporal reconstruction and a lighter pass that keeps the baked and road-contact shadows. If frame intervals stay high, the game first reduces the render scale, down to 0.55. It then drops the contact pass, the output resolution and finally bloom and the shutter. It restores quality gradually as timing recovers. The main buffer is capped at 4.2 megapixels on desktop and 1.85 megapixels on touch. WebGL 1 and devices without renderable floating-point buffers present directly with simpler lighting. WebGL 2 devices with fewer than sixteen fragment samplers keep the full render scale and the contact pass unless the player selects the low setting. The scene still runs without filtered HDR environment maps when half-float targets are unavailable.
 
 The following measurements come from local Chrome on an Apple M5 Max using Metal. Each test moved the NEO86 at 80 km/h for 182 sampled frames in a 1,920 × 1,080 drawing buffer. The figures describe these sections after loading. They are not whole-course guarantees.
 

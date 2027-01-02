@@ -1,6 +1,7 @@
 // Run the real display pipeline in the packaged HTML or from a local server.
 // node tools/check-film.cjs ["Tofu Touge.html"] [--touch] [--reduced] [--webgl1]
-// SIZE=640x360 keeps a software rasterizer bearable.
+// SIZE=800x450 keeps a software rasterizer bearable. Widths under 760 take the
+// touch path.
 // Set FRAMES=240 SIZE=1920x1080 to collect additional steady-state timings.
 'use strict';
 const assert=require('node:assert/strict');
@@ -96,8 +97,9 @@ async function exercise({station,frames,noFloat,compact,deep}){
       check(f.color.samples===(w.graphics.msaa && f.coverage?2:0),'Multisampling outside the ultra setting');
     };
     sized();
-    check(f.renderScale===w.graphics.renderScale,'Render scale differs from the graphics profile');
-    const contacts=!f.coarse && !!w.graphics.contacts;
+    const full=w.graphics.modern?w.graphics.renderScale:1;
+    check(f.renderScale===full && f.fullScale===full,'Render scale differs from the graphics profile');
+    const contacts=!f.coarse && (!w.graphics.modern || !!w.graphics.contacts);
     check(f.stats.passes===(contacts?6:5) && f.stats.history>=8,'Incomplete pipeline');
     check(f.stats.contacts===contacts,'Contact pass');
     check(f.stats.shutter>0===(!w.reducedMotion && w.motionBlur),'Motion preference');
@@ -170,7 +172,7 @@ async function exercise({station,frames,noFloat,compact,deep}){
       // The frame budget spends scene pixels before canvas pixels, and a new
       // render scale leaves the accumulated picture alone.
       settle(3);
-      const full=f.renderScale,canvas=w.scale,age=f.frame,kept=f.temporal.map(t=>t.texture);
+      const minimum=Math.min(.55,f.fullScale),full=f.renderScale,canvas=w.scale,age=f.frame,kept=f.temporal.map(t=>t.texture);
       while(f.renderScale===full)w.measureFrame(.035);
       check(w.scale===canvas && f.frame===age && f.temporal.every((t,i)=>t.texture===kept[i]),'Render scale reset the history');
       sized();settle(1);check(f.stats.history===age && f.uniforms.reuse.value===1,'History lost after a scale change');
@@ -182,8 +184,16 @@ async function exercise({station,frames,noFloat,compact,deep}){
       for(let i=0;i<40000 && (w.scale<canvas-.001 || f.renderScale<full-.001);i++)w.measureFrame(1/60);
       check(Math.abs(w.scale-canvas)<.002 && Math.abs(f.renderScale-full)<.002,'Resolution recovery');
       const setting=w.graphics.requested;
+      if(!f.coarse){
+        // Contact shadows outlast the scene pixels, and come back with them.
+        f.stats.quality=2;f.pressure=0;
+        for(let i=0;i<4000 && f.stats.quality===2;i++)w.measureFrame(.035);
+        check(f.renderScale<=minimum+.011,'Contact pass dropped before the render scale');
+        for(let i=0;i<40000 && (w.scale<canvas-.001 || f.renderScale<full-.001 || f.stats.quality<2);i++)w.measureFrame(1/60);
+        check(f.stats.quality===2 && Math.abs(f.renderScale-full)<.002,'Contact pass recovery');
+      }
       for(const name of ['low','ultra',setting]){
-        w.setGraphics(name);check(f.renderScale===TougeGraphics.tiers[w.graphics.name].renderScale,'Setting '+name);sized();
+        w.setGraphics(name);check(f.renderScale===(w.graphics.modern || name==='low'?w.graphics.renderScale:1),'Setting '+name);sized();
         settle(1);check(!gl.getError(),'WebGL error in setting '+name);
       }
       f.stats.quality=f.coarse?1:2;f.pressure=0;
